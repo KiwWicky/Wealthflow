@@ -85,6 +85,7 @@ header.bg-white{background:#fff!important;border-bottom:2px dashed #f3d9c3!impor
 #bnav button,#wnav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:.45rem 0;font-size:10.5px;font-weight:600}
 #bnav button span:first-child,#wnav button span:first-child{font-size:1.3rem;line-height:1.2}
 </style>
+<style>@media (max-width:767px){#transactions-table-body tr.txm{display:block!important;padding:0!important}#transactions-table-body tr.txm td{display:block;grid-area:auto!important}}.txm td{background:#f8fafc}</style>
 </head>
 <body class="bg-slate-50 font-sans text-slate-800 antialiased min-h-screen flex flex-col" style="padding-bottom:env(safe-area-inset-bottom)">
 
@@ -353,7 +354,8 @@ header.bg-white{background:#fff!important;border-bottom:2px dashed #f3d9c3!impor
         </div>
         <button onclick="openTransactionModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium shadow-sm transition"><i class="fa-solid fa-plus mr-2"></i> เพิ่มรายการใหม่</button>
       </div>
-      <div class="overflow-x-auto">
+      <div id="tx-controls" class="space-y-3"></div>
+      <div id="tx-table-wrap" class="overflow-x-auto">
         <table class="w-full text-left text-sm text-slate-600">
           <thead class="bg-slate-50 text-slate-700 text-xs font-semibold border-b border-slate-200">
             <tr><th class="p-3">วันที่</th><th class="p-3">ประเภท</th><th class="p-3">บัญชี</th><th class="p-3">หมวดหมู่ / ซองเงิน</th><th class="p-3 text-right">จำนวนเงิน</th><th class="p-3">หมายเหตุ</th><th class="p-3 text-center">ลบ</th></tr>
@@ -361,6 +363,7 @@ header.bg-white{background:#fff!important;border-bottom:2px dashed #f3d9c3!impor
           <tbody id="transactions-table-body" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
+      <div id="tx-extra" class="space-y-4"></div>
     </div>
   </div>
 
@@ -1693,26 +1696,72 @@ function applyTx(t, sign) { // sign = 1 บันทึก, -1 ย้อนก�
 }
 
 // ---------- รายการรับ-จ่าย ----------
-function renderTransactions() {
-  const body = document.getElementById('transactions-table-body');
-  if (!S().transactions.length) {
-    body.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">ยังไม่มีรายการ กด "เพิ่มรายการใหม่" เพื่อเริ่มบันทึก</td></tr>`;
-    return;
-  }
-  body.innerHTML = S().transactions.map((t, idx) => {
-    const badge = t.type === 'รายรับ' ? 'bg-emerald-50 text-emerald-700' : t.type === 'รายจ่าย' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700';
-    const sign = t.type === 'รายรับ' ? '+' : t.type === 'รายจ่าย' ? '-' : '';
-    const acc = t.type === 'โอนเงิน' ? `${esc(t.from)} → ${esc(t.to)}` : esc(t.from);
-    return `<tr class="hover:bg-slate-50 transition">
+const TXP = (() => { try { return JSON.parse(localStorage.getItem('txp') || '{}'); } catch (e) { return {}; } })();
+let txView = TXP.v || 'month', txMonth = nowKey(), txType = ''; const txCollapsed = new Set();
+const ymLabel = (ym) => new Date(ym + '-01T00:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+const TYPE_DEF = { 'รายรับ': { k: 'income', cls: 'bg-emerald-50 text-emerald-700' }, 'รายจ่าย': { k: 'expense', cls: 'bg-rose-50 text-rose-700' }, 'โอนเงิน': { k: 'transfer', cls: 'bg-blue-50 text-blue-700' } };
+const typeCol = (t) => (TYPE_DEF[t] && safeColor((S().typeColors || {})[TYPE_DEF[t].k])) || null;
+const jarCol = (name) => { const j = (S().jars || []).find(x => x.name === name); return j ? safeColor(j.color) : null; };
+const txTot = (l) => ({ inc: sum(l.filter(t => t.type === 'รายรับ'), t => t.amount), exp: sum(l.filter(t => t.type === 'รายจ่าย'), t => t.amount), n: l.length });
+function txRow(t) {
+  const idx = S().transactions.indexOf(t), tc = typeCol(t.type), jc = jarCol(t.jar);
+  const sign = t.type === 'รายรับ' ? '+' : t.type === 'รายจ่าย' ? '-' : '';
+  const acc = t.type === 'โอนเงิน' ? `${esc(t.from)} → ${esc(t.to)}` : esc(t.from);
+  const amtCls = tc ? '' : (t.type === 'รายรับ' ? 'text-emerald-600' : 'text-slate-800');
+  return `<tr class="hover:bg-slate-50 transition">
       <td class="p-3 font-medium whitespace-nowrap">${esc(t.date)}</td>
-      <td class="p-3"><span class="px-2 py-1 rounded-lg text-xs font-semibold ${badge}">${esc(t.type)}</span></td>
+      <td class="p-3"><span class="px-2 py-1 rounded-lg text-xs font-semibold ${tc ? '' : (TYPE_DEF[t.type] || {}).cls}" ${tc ? `style="background:${tc}22;color:${tc}"` : ''}>${esc(t.type)}</span></td>
       <td class="p-3">${acc}</td>
-      <td class="p-3">${esc(t.jar)}</td>
-      <td class="p-3 text-right font-semibold whitespace-nowrap ${t.type === 'รายรับ' ? 'text-emerald-600' : 'text-slate-800'}">${sign}${money(t.amount)}</td>
+      <td class="p-3">${t.jar ? `<span class="inline-flex items-center gap-1.5 ${jc ? 'px-2 py-0.5 rounded-lg text-xs font-semibold' : ''}" ${jc ? `style="background:${jc}22;color:${jc}"` : ''}>${jc ? `<span class="inline-block w-2 h-2 rounded-full" style="background:${jc}"></span>` : ''}${esc(t.jar)}</span>` : ''}</td>
+      <td class="p-3 text-right font-semibold whitespace-nowrap ${amtCls}" ${tc ? `style="color:${tc}"` : ''}>${sign}${money(t.amount)}</td>
       <td class="p-3 text-slate-500">${esc(t.note)}</td>
       <td class="p-3 text-center whitespace-nowrap"><button onclick="editTransaction(${t.id})" class="text-slate-400 hover:text-blue-600 mr-2" title="แก้ไข"><i class="fa-solid fa-pen"></i></button><button onclick="deleteTransaction(${idx})" class="text-rose-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button></td>
     </tr>`;
-  }).join('');
+}
+window.txSetView = (v) => { txView = v; try { localStorage.setItem('txp', JSON.stringify({ v })); } catch (e) {} renderTransactions(); };
+window.txSetMonth = (m) => { if (/^\d{4}-\d{2}$/.test(m)) { txMonth = m; renderTransactions(); } };
+window.txShift = (n) => { const [y, m] = txMonth.split('-').map(Number); txMonth = localISO(new Date(y, m - 1 + n, 1)).slice(0, 7); renderTransactions(); };
+window.txSetType = (t) => { txType = t; renderTransactions(); };
+window.txToggle = (ym) => { txCollapsed.has(ym) ? txCollapsed.delete(ym) : txCollapsed.add(ym); renderTransactions(); };
+function catBlock(title, list, kind) {
+  const by = {}; list.forEach(t => { const k = t.jar || '(ไม่ระบุหมวด)'; by[k] = by[k] || { v: 0, n: 0 }; by[k].v += Number(t.amount); by[k].n++; });
+  const rows = Object.entries(by).sort((a, b) => b[1].v - a[1].v), total = sum(rows, r => r[1].v), mx = rows.length ? rows[0][1].v : 1;
+  return `<div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3"><h4 class="font-bold text-sm text-slate-800">${title} <span class="font-normal text-xs text-slate-500">· รวม ${money(total)}</span></h4>${rows.length ? rows.map(([k, o], i) => {
+    const j = (S().jars || []).find(x => x.name === k), c = (j && safeColor(j.color)) || (k.startsWith('(') ? '#94a3b8' : PALETTE_EXT[i % PALETTE_EXT.length]);
+    const bud = kind === 'exp' && j && j.budget > 0 ? ` · งบ ${Math.round(o.v / j.budget * 100)}%` : '';
+    return `<div class="space-y-1"><div class="flex justify-between text-xs"><span class="font-semibold text-slate-700 flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${c}"></span>${esc(k)}</span><span class="text-slate-600">${money(o.v)} · ${(o.v / total * 100).toFixed(0)}% · ${o.n} รายการ${bud}</span></div><div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${o.v / mx * 100}%;background:${c}"></div></div></div>`;
+  }).join('') : '<p class="text-xs text-slate-400">ไม่มีรายการ</p>'}</div>`;
+}
+function renderTransactions() {
+  const body = document.getElementById('transactions-table-body'), ctl = document.getElementById('tx-controls'), ext = document.getElementById('tx-extra'), wrap = document.getElementById('tx-table-wrap');
+  if (!body) return;
+  const all = S().transactions, months = [...new Set(all.map(t => monthKey(t.date)).concat(nowKey(), txMonth))].sort().reverse();
+  const okT = (t) => !txType || t.type === txType, inM = (t) => monthKey(t.date) === txMonth;
+  const mTot = txTot(all.filter(inM)), cI = typeCol('รายรับ') || '#059669', cE = typeCol('รายจ่าย') || '#e11d48';
+  const chip = (on, a, l) => `<button onclick="${a}" class="whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-semibold transition ${on ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${l}</button>`;
+  const showMonth = txView === 'month' || txView === 'cat';
+  ctl.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-2 overflow-x-auto">${[['month', '📅 ทีละเดือน'], ['group', '🗂️ ทุกเดือน (จัดกลุ่ม)'], ['cat', '🎨 สรุปตามหมวด'], ['all', '📋 ทั้งหมด']].map(([k, l]) => chip(txView === k, `txSetView('${k}')`, l)).join('')}</div><button onclick="openColorManager()" class="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-xl text-xs font-semibold">🎨 จัดการสี</button></div>` +
+    (showMonth ? `<div class="flex flex-wrap items-center gap-2"><button onclick="txShift(-1)" class="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700"><i class="fa-solid fa-chevron-left"></i></button><input type="month" value="${txMonth}" onchange="txSetMonth(this.value)" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-semibold"><button onclick="txShift(1)" class="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700"><i class="fa-solid fa-chevron-right"></i></button>${chip(txMonth === nowKey(), `txSetMonth('${nowKey()}')`, 'เดือนนี้')}</div>
+      <div class="flex gap-2 overflow-x-auto pb-1">${months.slice(0, 18).map(m => chip(m === txMonth, `txSetMonth('${m}')`, `${new Date(m + '-01T00:00').toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })} (${all.filter(t => monthKey(t.date) === m).length})`)).join('')}</div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3"><div class="rounded-xl p-3 border" style="background:${cI}14;border-color:${cI}40"><p class="text-xs" style="color:${cI}">รายรับ</p><p class="font-bold" style="color:${cI}">${money(mTot.inc)}</p></div><div class="rounded-xl p-3 border" style="background:${cE}14;border-color:${cE}40"><p class="text-xs" style="color:${cE}">รายจ่าย</p><p class="font-bold" style="color:${cE}">${money(mTot.exp)}</p></div><div class="bg-slate-50 border border-slate-200 rounded-xl p-3"><p class="text-xs text-slate-500">คงเหลือสุทธิ</p><p class="font-bold ${mTot.inc - mTot.exp >= 0 ? 'text-slate-800' : 'text-rose-600'}">${money(mTot.inc - mTot.exp)}</p></div><div class="bg-slate-50 border border-slate-200 rounded-xl p-3"><p class="text-xs text-slate-500">จำนวนรายการ</p><p class="font-bold text-slate-800">${mTot.n}</p></div></div>` : '') +
+    (txView !== 'cat' ? `<div class="flex gap-2 overflow-x-auto">${[['', 'ทุกประเภท'], ['รายรับ', 'รายรับ'], ['รายจ่าย', 'รายจ่าย'], ['โอนเงิน', 'โอนเงิน']].map(([k, l]) => chip(txType === k, `txSetType('${k}')`, l)).join('')}</div>` : '');
+  wrap.classList.toggle('hidden', txView === 'cat'); ext.innerHTML = '';
+  if (!all.length) { body.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">ยังไม่มีรายการ กด "เพิ่มรายการใหม่" เพื่อเริ่มบันทึก</td></tr>`; return; }
+  if (txView === 'cat') {
+    const l = all.filter(inM), trend = [...Array(6)].map((_, i) => { const [y, m] = txMonth.split('-').map(Number), k = localISO(new Date(y, m - 1 - (5 - i), 1)).slice(0, 7); return [k, txTot(all.filter(t => monthKey(t.date) === k))]; }), mx = Math.max(1, ...trend.map(([, o]) => Math.max(o.inc, o.exp)));
+    ext.innerHTML = catBlock('🔻 รายจ่ายแยกตามหมวด', l.filter(t => t.type === 'รายจ่าย'), 'exp') + catBlock('🔺 รายรับแยกตามหมวด', l.filter(t => t.type === 'รายรับ'), 'inc') +
+      `<div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3"><h4 class="font-bold text-sm text-slate-800">แนวโน้ม 6 เดือน</h4><div class="grid grid-cols-6 gap-2 items-end h-32">${trend.map(([k, o]) => `<div class="flex flex-col items-center gap-1 h-full justify-end"><div class="flex items-end gap-1 h-24"><div class="w-3 rounded-t" style="height:${o.inc / mx * 100}%;background:${cI}"></div><div class="w-3 rounded-t" style="height:${o.exp / mx * 100}%;background:${cE}"></div></div><span class="text-[10px] text-slate-500">${new Date(k + '-01T00:00').toLocaleDateString('th-TH', { month: 'short' })}</span></div>`).join('')}</div><p class="text-[11px] text-slate-400"><span style="color:${cI}">■</span> รายรับ &nbsp; <span style="color:${cE}">■</span> รายจ่าย</p></div>`;
+    body.innerHTML = ''; return;
+  }
+  let list;
+  if (txView === 'month') list = all.filter(inM).filter(okT);
+  else list = all.filter(okT);
+  if (!list.length) { body.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">ไม่มีรายการ${txView === 'month' ? 'ในเดือนนี้' : ''}</td></tr>`; return; }
+  if (txView === 'group') {
+    const g = {}; list.forEach(t => { (g[monthKey(t.date)] = g[monthKey(t.date)] || []).push(t); });
+    body.innerHTML = Object.keys(g).sort().reverse().map(ym => { const o = txTot(g[ym]), col = txCollapsed.has(ym);
+      return `<tr class="txm cursor-pointer" onclick="txToggle('${ym}')"><td colspan="7" class="p-3"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-800">${col ? '▸' : '▾'} ${ymLabel(ym)} <span class="text-xs font-normal text-slate-500">· ${o.n} รายการ</span></span><span class="text-xs"><b style="color:${cI}">+${fmt0(o.inc)}</b> &nbsp;<b style="color:${cE}">-${fmt0(o.exp)}</b> &nbsp;<b class="text-slate-700">สุทธิ ${fmt0(o.inc - o.exp)}</b></span></div></td></tr>` + (col ? '' : g[ym].map(txRow).join('')); }).join('');
+  } else body.innerHTML = list.map(txRow).join('');
 }
 window.deleteTransaction = (idx) => {
   const tx = S().transactions[idx];
@@ -1885,16 +1934,16 @@ function renderWalletsAndJars() {
   document.getElementById('jars-list').innerHTML = S().jars.map((j, idx) => {
     const used = sum(S().transactions.filter(t => t.type === 'รายจ่าย' && t.jar === j.name && monthKey(t.date) === nowKey()), t => t.amount);
     const pct = j.budget > 0 ? Math.min(used / j.budget * 100, 100) : 0;
-    const over = used > j.budget;
-    return `<div onclick="showJar(${idx})" class="cursor-pointer hover:border-amber-300 hover:shadow-sm transition p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+    const over = used > j.budget, jc = safeColor(j.color);
+    return `<div onclick="showJar(${idx})" class="cursor-pointer hover:border-amber-300 hover:shadow-sm transition p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2" ${jc ? `style="border-left:4px solid ${jc}"` : ''}>
       <div class="flex items-center justify-between">
-        <h4 class="font-bold text-sm text-slate-800">${esc(j.name)}</h4>
+        <h4 class="font-bold text-sm text-slate-800">${jc ? `<span class="inline-block w-2.5 h-2.5 rounded-full mr-2" style="background:${jc}"></span>` : ''}${esc(j.name)}</h4>
         <div class="flex items-center space-x-3">
           <button onclick="event.stopPropagation(); openJarModal(${idx})" class="text-slate-400 hover:text-amber-600 text-xs" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
           <button onclick="event.stopPropagation(); removeJar(${idx})" class="text-rose-400 hover:text-rose-600 text-xs" title="ลบ"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>
-      <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden"><div class="${over ? 'bg-rose-500' : 'bg-amber-500'} h-full rounded-full" style="width:${pct}%"></div></div>
+      <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden"><div class="${over ? 'bg-rose-500' : (jc ? '' : 'bg-amber-500')} h-full rounded-full" style="width:${pct}%${!over && jc ? ';background:' + jc : ''}"></div></div>
       <div class="flex justify-between text-xs text-slate-500">
         <span>งบ: ฿${Number(j.budget).toLocaleString()}</span>
         <span class="${over ? 'text-rose-600 font-semibold' : ''}">ใช้แล้ว: ฿${used.toLocaleString()}</span>
@@ -1941,17 +1990,18 @@ window.openJarModal = (idx) => {
     title: isEdit ? 'แก้ไขซองเงิน' : 'เพิ่มซองเงิน',
     fields: [
       { id: 'name', label: 'ชื่อซองเงิน (ใส่อีโมจิหน้าชื่อได้ เช่น ☕ ซองกาแฟ)', type: 'text', value: j ? j.name : '', required: true },
-      { id: 'budget', label: 'งบประมาณประจำเดือน (บาท)', type: 'number', value: j ? Number(j.budget) : 3000 }
+      { id: 'budget', label: 'งบประมาณประจำเดือน (บาท)', type: 'number', value: j ? Number(j.budget) : 3000 },
+      { id: 'color', label: 'สีของซอง/หมวด (∅ = สีปกติ)', type: 'color', allowNone: true, value: j ? (safeColor(j.color) || '') : '' }
     ],
     onSave: (v) => {
       if (v.budget < 0) { alert('งบประมาณต้องไม่ติดลบ'); return false; }
       if (S().jars.some((x, k) => k !== idx && x.name === v.name)) { alert('มีซองเงินชื่อนี้อยู่แล้ว'); return false; }
       if (isEdit) {
         const old = j.name;
-        j.name = v.name; j.budget = v.budget;
+        j.name = v.name; j.budget = v.budget; j.color = v.color || '';
         if (old !== v.name) S().transactions.forEach(t => { if (t.jar === old) t.jar = v.name; });
       } else {
-        S().jars.push({ id: Date.now(), name: v.name, budget: v.budget });
+        S().jars.push({ id: Date.now(), name: v.name, budget: v.budget, color: v.color || '' });
       }
       commit();
     }
@@ -1967,10 +2017,10 @@ function renderSavings() {
   const g = document.getElementById('savings-grid');
   if (!S().savings.length) { g.innerHTML = '<p class="text-sm text-slate-400">ยังไม่มีเป้าหมาย กด "เพิ่มเป้าหมายออม"</p>'; return; }
   g.innerHTML = S().savings.map((s, idx) => {
-    const pct = s.goal > 0 ? (s.current / s.goal) * 100 : 0;
-    return `<div class="bg-slate-50 border border-slate-200 p-5 rounded-xl space-y-3">
+    const pct = s.goal > 0 ? (s.current / s.goal) * 100 : 0, sc = safeColor(s.color);
+    return `<div class="bg-slate-50 border border-slate-200 p-5 rounded-xl space-y-3" ${sc ? `style="border-left:4px solid ${sc}"` : ''}>
       <div class="flex justify-between items-start">
-        <div><h4 class="font-bold text-slate-900 text-sm">${esc(s.name)}</h4><span class="text-xs text-purple-600 font-semibold">${esc(s.type)}</span></div>
+        <div><h4 class="font-bold text-slate-900 text-sm">${sc ? `<span class="inline-block w-2.5 h-2.5 rounded-full mr-2" style="background:${sc}"></span>` : ''}${esc(s.name)}</h4><span class="text-xs text-purple-600 font-semibold">${esc(s.type)}</span></div>
         <div class="flex items-center space-x-3">
           <button onclick="addToSaving(${idx})" class="text-purple-600 hover:text-purple-800 text-xs font-semibold">+ เติมเงิน</button>
           <button onclick="openSavingsModal(${idx})" class="text-slate-400 hover:text-purple-600 text-xs" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
@@ -1979,7 +2029,7 @@ function renderSavings() {
       </div>
       <div class="space-y-1">
         <div class="flex justify-between text-xs text-slate-600"><span>สะสม: ฿${Number(s.current).toLocaleString()}</span><span>เป้าหมาย: ฿${Number(s.goal).toLocaleString()}</span></div>
-        <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden"><div class="bg-purple-600 h-full rounded-full" style="width:${Math.min(pct, 100)}%"></div></div>
+        <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden"><div class="${sc ? '' : 'bg-purple-600'} h-full rounded-full" style="width:${Math.min(pct, 100)}%${sc ? ';background:' + sc : ''}"></div></div>
         <div class="text-right text-xs text-slate-500">${pct.toFixed(1)}%</div>
       </div>
       ${savingExtra(s, idx)}
@@ -1997,12 +2047,13 @@ window.openSavingsModal = (idx) => {
       { id: 'goal', label: 'ยอดเงินเป้าหมาย (บาท)', type: 'number', value: s ? Number(s.goal) : 50000 },
       { id: 'current', label: 'ยอดเงินสะสมปัจจุบัน (บาท)', type: 'number', value: s ? Number(s.current) : 0 },
       { id: 'target', label: 'อยากได้ถึงเป้าภายในเดือน (YYYY-MM เว้นว่างได้)', type: 'text', value: s ? (s.target || '') : '' },
-      { id: 'market', label: 'มูลค่าตลาดปัจจุบัน (เฉพาะกองทุน/หุ้น, 0 = ไม่ใช้)', type: 'number', value: s ? Number(s.market || 0) : 0 }
+      { id: 'market', label: 'มูลค่าตลาดปัจจุบัน (เฉพาะกองทุน/หุ้น, 0 = ไม่ใช้)', type: 'number', value: s ? Number(s.market || 0) : 0 },
+      { id: 'color', label: 'สีของเป้าหมาย (∅ = สีม่วงปกติ)', type: 'color', allowNone: true, value: s ? (safeColor(s.color) || '') : '' }
     ],
     onSave: (v) => {
       if (v.goal < 0 || v.current < 0) { alert('ยอดเงินต้องไม่ติดลบ'); return false; }
-      if (isEdit) Object.assign(s, { name: v.name, type: v.type || 'เงินออม', goal: v.goal, current: v.current, target: v.target, market: v.market });
-      else S().savings.push({ id: Date.now(), name: v.name, type: v.type || 'เงินออม', goal: v.goal, current: v.current, target: v.target, market: v.market, history: [] });
+      if (isEdit) Object.assign(s, { name: v.name, type: v.type || 'เงินออม', goal: v.goal, current: v.current, target: v.target, market: v.market, color: v.color || '' });
+      else S().savings.push({ id: Date.now(), name: v.name, type: v.type || 'เงินออม', goal: v.goal, current: v.current, target: v.target, market: v.market, color: v.color || '', history: [] });
       commit();
     }
   });
@@ -2114,9 +2165,10 @@ function renderDebts() {
     const paid = Math.max(0, Number(d.total) - Number(d.remaining));
     const pct = d.total > 0 ? Math.min(100, paid / d.total * 100) : 0;
     const pays = (d.payments || []).slice().reverse().slice(0, 5);
-    return `<div class="bg-slate-50 border border-slate-200 p-5 rounded-xl space-y-3">
+    const dc = safeColor(d.color);
+    return `<div class="bg-slate-50 border border-slate-200 p-5 rounded-xl space-y-3" ${dc ? `style="border-left:4px solid ${dc}"` : ''}>
       <div class="flex justify-between items-start gap-2">
-        <div><h4 class="font-bold text-slate-900 text-sm">${kindIcon(d)} ${esc(d.name)}</h4>${d.note ? `<p class="text-xs text-slate-500">${esc(d.note)}</p>` : ''}</div>
+        <div><h4 class="font-bold text-slate-900 text-sm">${dc ? `<span class="inline-block w-2.5 h-2.5 rounded-full mr-2" style="background:${dc}"></span>` : ''}${kindIcon(d)} ${esc(d.name)}</h4>${d.note ? `<p class="text-xs text-slate-500">${esc(d.note)}</p>` : ''}</div>
         <div class="flex items-center space-x-3 shrink-0">
           <button onclick="openDebtModal(${idx})" class="text-slate-400 hover:text-rose-600 text-xs" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
           <button onclick="removeDebt(${idx})" class="text-rose-400 hover:text-rose-600 text-xs" title="ลบ"><i class="fa-solid fa-trash"></i></button>
@@ -2230,11 +2282,12 @@ window.openDebtModal = (idx) => {
       { id: 'wallet', label: 'บัญชีที่จ่ายเป็นประจำ', type: 'select', value: d ? String(d.walletId || '') : '', options: [{ value: '', label: '— เลือกตอนจ่าย —' }, ...S().wallets.map(w => ({ value: String(w.id), label: `${walletIcon(w)} ${w.name}` }))] },
       { id: 'jar', label: 'ตัดงบจากซองเงินใช้จ่าย (นับค่างวดเป็นรายจ่ายของซองนี้)', type: 'select', value: d ? (d.jar || '') : '', options: [{ value: '', label: '— ไม่ผูกซอง —' }, ...S().jars.map(j => ({ value: j.name, label: j.name }))] },
       { id: 'asExp', label: 'บันทึกการจ่ายเป็นรายจ่ายในบันทึกรับ-จ่ายด้วยไหม', type: 'select', value: d && d.asExpense === false ? 'n' : 'y', options: [{ value: 'y', label: 'บันทึก (นับเป็นรายจ่ายเดือนนี้)' }, { value: 'n', label: 'ไม่บันทึก' }] },
-      { id: 'note', label: 'หมายเหตุ (ไม่บังคับ)', type: 'text', value: d ? (d.note || '') : '' }
+      { id: 'note', label: 'หมายเหตุ (ไม่บังคับ)', type: 'text', value: d ? (d.note || '') : '' },
+      { id: 'color', label: 'สีของหนี้ (∅ = สีปกติ)', type: 'color', allowNone: true, value: d ? (safeColor(d.color) || '') : '' }
     ],
     onSave: (v) => {
       if (v.total < 0 || v.remaining < 0 || v.rate < 0 || v.monthly < 0 || v.dueDay < 0 || v.dueDay > 31) { alert('กรุณาตรวจสอบตัวเลข'); return false; }
-      const o = { name: v.name, total: v.total, remaining: v.remaining, rate: v.rate, monthly: v.monthly, dueDay: Math.round(v.dueDay), walletId: v.wallet ? Number(v.wallet) : null, asExpense: v.asExp === 'y', jar: v.jar || '', note: v.note };
+      const o = { name: v.name, total: v.total, remaining: v.remaining, rate: v.rate, monthly: v.monthly, dueDay: Math.round(v.dueDay), walletId: v.wallet ? Number(v.wallet) : null, asExpense: v.asExp === 'y', jar: v.jar || '', note: v.note, color: v.color || '' };
       if (isEdit) Object.assign(d, o); else S().debts.push({ id: Date.now(), payments: [], ...o });
       commit();
     }
@@ -3003,6 +3056,44 @@ window.exportToJSON = () => abDo({ download: true });
 const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#64748b'];
 const safeColor = (c) => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : null;
 const walletColor = (w, i = 0) => safeColor(w.color) || PALETTE[i % PALETTE.length];
+const PALETTE_EXT = ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#10b981', '#14b8a6', '#06b6d4', '#0ea5e9', '#2563eb', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899', '#f43f5e', '#78716c', '#64748b', '#1e293b'];
+const normHex = (c) => { c = String(c || '').trim(); if (/^#[0-9a-f]{3}$/i.test(c)) c = '#' + c.slice(1).split('').map(x => x + x).join(''); return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null; };
+const customColors = () => Array.isArray(S().customColors) ? S().customColors : [];
+function colorInner(id, value, name, allowNone) {
+  const v = normHex(value) || '';
+  const sw = (c) => `<button type="button" onclick="pickColor('${id}','${c}')" data-color-for="${id}" data-color="${c}" class="w-7 h-7 rounded-full border-2 ${c === v ? 'border-slate-800 ring-2 ring-offset-1 ring-slate-300' : 'border-white'} shadow-sm" style="background:${c}"></button>`;
+  return `<input type="hidden" id="${id}" ${name ? `name="${name}"` : ''} value="${v}">
+  <div class="flex flex-wrap gap-2 items-center">${allowNone ? `<button type="button" onclick="pickColor('${id}','')" data-color-for="${id}" data-color="" title="ไม่กำหนด (สีปกติ)" class="w-7 h-7 rounded-full border-2 ${v === '' ? 'border-slate-800 ring-2 ring-offset-1 ring-slate-300' : 'border-slate-200'} bg-white text-[11px] text-slate-400">∅</button>` : ''}${PALETTE_EXT.map(sw).join('')}${customColors().filter(c => !PALETTE_EXT.includes(c)).map(sw).join('')}<button type="button" onclick="toggleColorPad('${id}')" class="px-2.5 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600">🎨 จานสี</button></div>
+  <div id="${id}-pad" class="hidden mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"><div class="flex flex-wrap items-center gap-2"><input type="color" id="${id}-pick" value="${v || '#2563eb'}" oninput="pickColor('${id}',this.value,1)" class="w-12 h-9 p-0 border-0 bg-transparent cursor-pointer"><input type="text" id="${id}-hex" value="${v}" placeholder="#RRGGBB" maxlength="7" oninput="hexColor('${id}',this.value)" class="w-28 bg-white border border-slate-200 rounded-lg px-2 py-1 text-sm font-mono"><button type="button" onclick="saveCustomColor('${id}')" class="text-xs font-semibold text-blue-600">💾 บันทึกสีนี้ไว้ใช้</button></div><p class="text-[11px] text-slate-400">เลือกจากจานสี หรือพิมพ์รหัสสี สีที่บันทึกไว้จะขึ้นในแถวด้านบนของทุกหน้า ${customColors().length ? '<button type="button" onclick="clearCustomColors(\'' + id + '\')" class="underline text-rose-500 ml-1">ล้างสีที่บันทึก</button>' : ''}</p></div>`;
+}
+window.colorWidget = (id, value, name, allowNone) => `<div id="${id}-w" data-name="${esc(name || '')}" data-none="${allowNone ? 1 : 0}">${colorInner(id, value, name, allowNone)}</div>`;
+window.toggleColorPad = (id) => { const p = document.getElementById(id + '-pad'); if (p) p.classList.toggle('hidden'); };
+window.pickColor = (id, c, fromPicker) => {
+  const h = c === '' ? '' : (normHex(c) || ''); const el = document.getElementById(id); if (!el) return; el.value = h;
+  document.querySelectorAll(`[data-color-for="${id}"]`).forEach(b => {
+    const on = b.dataset.color === h;
+    b.classList.toggle('border-slate-800', on); b.classList.toggle('ring-2', on); b.classList.toggle('ring-offset-1', on); b.classList.toggle('ring-slate-300', on); if (b.dataset.color !== '') b.classList.toggle('border-white', !on);
+  });
+  const pk = document.getElementById(id + '-pick'), hx = document.getElementById(id + '-hex'); if (pk && h && !fromPicker) pk.value = h; if (hx && document.activeElement !== hx) hx.value = h;
+};
+window.hexColor = (id, v) => { const h = normHex(v); if (h) { pickColor(id, h); const pk = document.getElementById(id + '-pick'); if (pk) pk.value = h; } };
+function refreshColor(id) { const w = document.getElementById(id + '-w'), el = document.getElementById(id); if (!w || !el) return; const open = !document.getElementById(id + '-pad').classList.contains('hidden'); w.innerHTML = colorInner(id, el.value, w.dataset.name, w.dataset.none === '1'); if (open) document.getElementById(id + '-pad').classList.remove('hidden'); }
+window.saveCustomColor = (id) => { const h = normHex((document.getElementById(id) || {}).value); if (!h) { alert('เลือกสีหรือพิมพ์รหัสสี เช่น #FF8800 ก่อน'); return; } const l = customColors().filter(x => x !== h); l.unshift(h); S().customColors = l.slice(0, 12); (window.saveData || (() => { }))(); refreshColor(id); };
+window.clearCustomColors = (id) => { if (!confirm('ล้างสีที่บันทึกไว้ทั้งหมด?')) return; S().customColors = []; (window.saveData || (() => { }))(); refreshColor(id); };
+window.openColorManager = () => {
+  const f = [], add = (id, label, val) => f.push({ id, label, type: 'color', allowNone: true, value: val || '' });
+  Object.keys(TYPE_DEF).forEach(t => add('t_' + TYPE_DEF[t].k, '🏷️ ประเภทรายการ: ' + t, typeCol(t)));
+  S().wallets.forEach((w, i) => add('w_' + i, '👛 บัญชี: ' + w.name, safeColor(w.color)));
+  S().jars.forEach((j, i) => add('j_' + i, '🫙 ซองเงิน/หมวด: ' + j.name, safeColor(j.color)));
+  S().savings.forEach((x, i) => add('s_' + i, '🐟 เป้าหมายออม: ' + x.name, safeColor(x.color)));
+  S().debts.forEach((d, i) => add('d_' + i, '💳 หนี้: ' + d.name, safeColor(d.color)));
+  openForm({ title: '🎨 จัดการสีทั้งหมด', fields: f, onSave: (v) => {
+    const tc = S().typeColors = S().typeColors || {}; Object.keys(TYPE_DEF).forEach(t => { const k = TYPE_DEF[t].k; if (v['t_' + k]) tc[k] = v['t_' + k]; else delete tc[k]; });
+    const set = (o, c) => { if (c) o.color = c; else delete o.color; };
+    S().wallets.forEach((w, i) => set(w, v['w_' + i])); S().jars.forEach((j, i) => set(j, v['j_' + i])); S().savings.forEach((x, i) => set(x, v['s_' + i])); S().debts.forEach((d, i) => set(d, v['d_' + i]));
+    commit(); } });
+};
+
 const walletIcon = (w) => w.icon || (w.type === 'Liability' ? '💳' : '💵');
 let formCfg = null;
 const inputCls = 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2';
@@ -3016,8 +3107,7 @@ window.openForm = (cfg) => {
     if (f.type === 'select') {
       input = `<select id="${id}" class="${inputCls}">${f.options.map(o => `<option value="${esc(o.value)}" ${o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
     } else if (f.type === 'color') {
-      input = `<input type="hidden" id="${id}" value="${esc(f.value)}"><div class="flex flex-wrap gap-2">${PALETTE.map(c =>
-        `<button type="button" onclick="pickColor('${id}','${c}')" data-color-for="${id}" data-color="${c}" class="w-8 h-8 rounded-full border-2 ${c === f.value ? 'border-slate-800 ring-2 ring-offset-1 ring-slate-300' : 'border-white'} shadow-sm" style="background:${c}"></button>`).join('')}</div>`;
+      input = colorWidget(id, f.value, '', f.allowNone);
     } else if (f.type === 'emoji') {
       input = `<input type="text" id="${id}" maxlength="4" value="${esc(f.value)}" class="${inputCls} text-center text-lg w-24"><div class="flex flex-wrap gap-1.5 mt-2">${f.options.map(e =>
         `<button type="button" onclick="document.getElementById('${id}').value='${e}'" class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-lg">${e}</button>`).join('')}</div>`;
@@ -3027,14 +3117,6 @@ window.openForm = (cfg) => {
     return `<div><label class="block text-xs font-medium text-slate-600 mb-1">${esc(f.label)}</label>${input}</div>`;
   }).join('');
   const m = document.getElementById('form-modal'); m.classList.remove('hidden'); m.classList.add('flex');
-};
-window.pickColor = (id, c) => {
-  document.getElementById(id).value = c;
-  document.querySelectorAll(`[data-color-for="${id}"]`).forEach(b => {
-    const on = b.dataset.color === c;
-    b.classList.toggle('border-slate-800', on); b.classList.toggle('ring-2', on); b.classList.toggle('ring-offset-1', on);
-    b.classList.toggle('ring-slate-300', on); b.classList.toggle('border-white', !on);
-  });
 };
 window.closeForm = () => { const m = document.getElementById('form-modal'); m.classList.add('hidden'); m.classList.remove('flex'); formCfg = null; };
 window.submitForm = () => {
@@ -3971,7 +4053,7 @@ function top() {
 function taskCard(t, move) {
   const T0 = today(), late = t.due && t.status !== 'done' && t.due < T0, n = (t.items || []).length, dn = (t.items || []).filter(i => i.d).length;
   const keys = Object.keys(ST), i = keys.indexOf(t.status);
-  return `<div class="bg-white border border-slate-200 p-4 rounded-xl space-y-2.5" draggable="true" data-drag="${t.id}">
+  return `<div class="bg-white border border-slate-200 p-4 rounded-xl space-y-2.5" draggable="true" data-drag="${t.id}" ${/^#[0-9a-f]{6}$/i.test(t.color || '') ? `style="border-left:4px solid ${t.color}"` : ''}>
     <div class="flex justify-between items-start gap-2"><div class="min-w-0"><h4 class="font-bold text-slate-900 text-sm break-words"><span class="inline-block w-2 h-2 rounded-full mr-1.5 ${PRC[t.priority || 'mid']}"></span>${t.focus === T0 ? '⭐ ' : ''}${esc(t.title)}</h4>${t.note ? `<p class="text-xs text-slate-500 line-clamp-2">${esc(t.note)}</p>` : ''}</div>
     <div class="flex items-center gap-3 shrink-0">${ico('t-edit', t.id, 'fa-pen', 'hover:text-indigo-600', 'แก้ไข')}${ico('t-dup', t.id, 'fa-copy', 'hover:text-indigo-600', 'คัดลอกงาน')}${ico('t-del', t.id, 'fa-trash', 'hover:text-rose-600', 'ลบ')}</div></div>
     ${n ? `<div class="space-y-1"><div class="text-xs text-slate-500">☑ ${dn}/${n}</div>${pg(dn / n * 100)}</div>` : ''}
@@ -4021,7 +4103,7 @@ function vTasks() {
     `<div class="flex flex-col sm:flex-row gap-2"><input id="ws-fq" placeholder="🔍 ค้นหางาน" value="${esc(fq)}" class="${inp}"><select id="ws-fp" class="${inp} sm:max-w-[200px]"><option value="">ทุกความสำคัญ</option>${Object.keys(PR).map(k => `<option value="${k}" ${fp === k ? 'selected' : ''}>${PR[k]}</option>`).join('')}</select></div>` +
     `<div id="ws-board">${board()}</div>${n ? `<button data-a="arch" class="text-xs text-slate-500 underline">${showArch ? 'ซ่อน' : 'แสดง'}งานที่เก็บถาวร (${n})</button>` : ''}`) +
     sec('🎯 เป้าหมาย', 'ผูกงานเข้ากับเป้าหมาย แล้วดูความคืบหน้า', btnP('g-new', 'เพิ่มเป้าหมาย'), grid(goals.map(g => { const ts = T.filter(t => t.goal === g.id), d = ts.filter(t => t.status === 'done').length, p = ts.length ? Math.round(d / ts.length * 100) : 0;
-      return card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${esc(g.title)}</h4><div class="flex gap-3 shrink-0">${ico('g-edit', g.id, 'fa-pen')}${ico('g-del', g.id, 'fa-trash', 'hover:text-rose-600')}</div></div><div class="space-y-1"><div class="flex justify-between text-xs text-slate-600"><span>${d}/${ts.length} งาน</span><span>${g.due ? '⏳ ' + cd(g.due) : ''}</span></div>${pg(p)}<div class="text-right text-xs text-slate-500">${p}%</div></div>`); }), 'ยังไม่มีเป้าหมาย ลองตั้งสักอัน แล้วผูกงานเข้ากับมัน 🎯'));
+      return card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${esc(g.title)}</h4><div class="flex gap-3 shrink-0">${ico('g-edit', g.id, 'fa-pen')}${ico('g-del', g.id, 'fa-trash', 'hover:text-rose-600')}</div></div><div class="space-y-1"><div class="flex justify-between text-xs text-slate-600"><span>${d}/${ts.length} งาน</span><span>${g.due ? '⏳ ' + cd(g.due) : ''}</span></div>${pg(p)}<div class="text-right text-xs text-slate-500">${p}%</div></div>`, /^#[0-9a-f]{6}$/i.test(g.color || '') ? `style="border-left:4px solid ${g.color}"` : ''); }), 'ยังไม่มีเป้าหมาย ลองตั้งสักอัน แล้วผูกงานเข้ากับมัน 🎯'));
 }
 
 // ---------- ปฏิทิน ----------
@@ -4074,7 +4156,7 @@ function vMe() {
 
 // ---------- โน้ต ----------
 function noteL() { const q = nq.toLowerCase(), l = C('note').filter(n => !q || ((n.title || '') + ' ' + (n.body || '') + ' ' + (n.tag || '')).toLowerCase().includes(q)).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.upd || '').localeCompare(a.upd || ''));
-  return grid(l.map(n => card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${n.pin ? '📌 ' : ''}${esc(n.title || 'ไม่มีชื่อ')}</h4>${ico('n-edit', n.id, 'fa-pen')}</div>${n.tag ? `<span class="inline-block bg-indigo-50 text-indigo-700 text-xs px-2 py-0.5 rounded-full">#${esc(n.tag)}</span>` : ''}<p class="text-xs text-slate-500 line-clamp-3">${esc((n.body || '').slice(0, 160))}</p>`, `data-a="n-edit" data-id="${n.id}" style="cursor:pointer"`)), 'ยังไม่มีโน้ต ✏️'); }
+  return grid(l.map(n => card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${n.pin ? '📌 ' : ''}${esc(n.title || 'ไม่มีชื่อ')}</h4>${ico('n-edit', n.id, 'fa-pen')}</div>${n.tag ? `<span class="inline-block bg-indigo-50 text-indigo-700 text-xs px-2 py-0.5 rounded-full">#${esc(n.tag)}</span>` : ''}<p class="text-xs text-slate-500 line-clamp-3">${esc((n.body || '').slice(0, 160))}</p>`, `data-a="n-edit" data-id="${n.id}" style="cursor:pointer${/^#[0-9a-f]{6}$/i.test(n.color || '') ? ';border-left:4px solid ' + n.color : ''}"`)), 'ยังไม่มีโน้ต ✏️'); }
 function vNotes() {
   const br = C('brag').sort((a, b) => b.date.localeCompare(a.date));
   return sec('📓 โน้ต', '', btnP('n-new', 'โน้ตใหม่'), `<input id="ws-nq" placeholder="🔍 ค้นหาโน้ต" value="${esc(nq)}" class="${inp}"><div id="ws-nl">${noteL()}</div>`) +
@@ -4193,6 +4275,7 @@ function jdForm(date) {
 function modal(html) { const m = $('#ws-modal'); m.innerHTML = `<div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md p-6 space-y-4 shadow-xl max-h-[92vh] overflow-y-auto" style="padding-bottom:calc(1.5rem + env(safe-area-inset-bottom))">${html}</div>`; m.classList.remove('hidden'); m.classList.add('flex'); return m; }
 function closeModal() { const m = $('#ws-modal'); m.classList.add('hidden'); m.classList.remove('flex'); m.innerHTML = ''; }
 function fld(f) {
+  if (f.t === 'color') return `<div><label class="block text-xs font-medium text-slate-600 mb-1">${f.l}</label>${window.colorWidget ? window.colorWidget('wsc-' + f.n, f.v || '', f.n, true) : ''}</div>`;
   if (f.t === 'check') return `<label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="${f.n}" ${f.v ? 'checked' : ''} class="w-4 h-4"> ${f.l}</label>`;
   let el; if (f.t === 'textarea') el = `<textarea name="${f.n}" rows="${f.r || 3}" class="${inp}">${esc(f.v)}</textarea>`;
   else if (f.t === 'select') el = `<select name="${f.n}" class="${inp}">${f.o.map(([v, l]) => `<option value="${esc(v)}" ${String(f.v ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -4213,9 +4296,9 @@ function taskForm(t) {
     fields: [{ n: 'title', l: 'ชื่องาน', v: t.title, req: 1 }, { n: 'note', l: 'รายละเอียด', t: 'textarea', v: t.note }, { n: 'remark', l: '📝 หมายเหตุ', t: 'textarea', r: 2, v: t.remark }, { n: 'due', l: 'กำหนดส่ง', t: 'date', v: t.due }, { n: 'focus', l: '⭐ โฟกัสวันนี้', t: 'check', v: t.focus === today() },
       { n: 'rep', l: 'ทำซ้ำ', t: 'select', v: t.rep || '', o: [['', 'ไม่ซ้ำ'], ['d', 'ทุกวัน'], ['w', 'ทุกสัปดาห์'], ['m', 'ทุกเดือน']] }, { n: 'bt', l: 'Time-block: เริ่มเวลา', t: 'time', v: t.bt }, { n: 'bm', l: 'ใช้เวลา (นาที)', t: 'number', v: t.bm || 60 },
       { n: 'tag', l: 'แท็ก/โปรเจกต์', v: t.tag, ph: 'เช่น งานบ้าน, โปรเจกต์ A' }, { n: 'goal', l: 'เป้าหมาย', t: 'select', v: t.goal || '', o: [['', 'ไม่ผูกกับเป้าหมาย'], ...goals.map(g => [g.id, g.title])] },
-      { n: 'priority', l: 'ความสำคัญ', t: 'select', v: t.priority, o: Object.keys(PR).map(k => [k, PR[k]]) }, { n: 'status', l: 'สถานะ', t: 'select', v: t.status, o: Object.keys(ST).map(k => [k, ST[k]]) }],
+      { n: 'color', l: '🎨 สีของงาน (∅ = สีปกติ)', t: 'color', v: t.color }, { n: 'priority', l: 'ความสำคัญ', t: 'select', v: t.priority, o: Object.keys(PR).map(k => [k, PR[k]]) }, { n: 'status', l: 'สถานะ', t: 'select', v: t.status, o: Object.keys(ST).map(k => [k, ST[k]]) }],
     extra: attachHtml(t) + `<div><label class="block text-xs font-medium text-slate-600 mb-1">เช็กลิสต์ย่อย</label><div id="ws-cl" class="space-y-2">${(t.items || []).map(ckRow).join('')}</div><button type="button" data-a="ck-add" class="mt-2 text-xs text-indigo-600 font-semibold">+ เพิ่มข้อ</button></div>${t.id ? `<button type="button" data-a="t-dup" data-id="${t.id}" class="text-xs text-indigo-600 font-semibold">⧉ คัดลอกงานนี้</button>` : ''}`,
-    onSave: (f) => { const o = { ...t, id: t.id || nid(), title: f.get('title').trim(), note: f.get('note'), due: f.get('due'), priority: f.get('priority'), status: f.get('status'), focus: f.get('focus') ? today() : '', tag: f.get('tag').trim(), goal: f.get('goal'), rep: f.get('rep'), bt: f.get('bt') || '', bm: Number(f.get('bm')) || 60, remark: f.get('remark'), links: collectLinks(), files: pendFiles.map(({ saved, ...x }) => x), items: [...document.querySelectorAll('#ws-cl [data-ck]')].map(r => ({ d: r.children[0].checked, t: r.children[1].value.trim() })).filter(i => i.t) };
+    onSave: (f) => { const o = { ...t, id: t.id || nid(), title: f.get('title').trim(), note: f.get('note'), due: f.get('due'), priority: f.get('priority'), status: f.get('status'), focus: f.get('focus') ? today() : '', tag: f.get('tag').trim(), goal: f.get('goal'), rep: f.get('rep'), bt: f.get('bt') || '', bm: Number(f.get('bm')) || 60, remark: f.get('remark'), color: f.get('color') || '', links: collectLinks(), files: pendFiles.map(({ saved, ...x }) => x), items: [...document.querySelectorAll('#ws-cl [data-ck]')].map(r => ({ d: r.children[0].checked, t: r.children[1].value.trim() })).filter(i => i.t) };
       if (!o.title) return false; if (o.status === 'done' && !o.doneAt) o.doneAt = today(); if (o.status !== 'done') delete o.doneAt; saveTask(o); } });
 }
 function evForm(e) {
@@ -4224,8 +4307,8 @@ function evForm(e) {
     fields: [{ n: 'date', l: 'วันที่', t: 'date', v: e.date, req: 1 }, { n: 'type', l: 'ประเภท', t: 'select', v: e.type, o: Object.keys(TYPES).map(k => [k, TYPES[k]]) }, { n: 'half', l: 'ครึ่งวัน', t: 'check', v: e.half }, { n: 'tin', l: 'เวลาเข้า', t: 'time', v: e.tin }, { n: 'tout', l: 'เวลาออก', t: 'time', v: e.tout }, { n: 'title', l: 'ชื่อ/หมายเหตุ', v: e.title }],
     onSave: (f) => { put('events', { ...e, id: e.id || nid(), uid: e.uid || UID, date: f.get('date'), type: f.get('type'), half: !!f.get('half'), tin: f.get('tin') || '', tout: f.get('tout') || '', title: f.get('title').trim() }); } });
 }
-function goalForm(g) { g = g || {}; form({ title: g.id ? 'แก้ไขเป้าหมาย' : 'เป้าหมายใหม่', onDelete: g.id ? () => del('goal', g) : null, fields: [{ n: 'title', l: 'ชื่อเป้าหมาย', v: g.title, req: 1 }, { n: 'due', l: 'กำหนดเสร็จ', t: 'date', v: g.due }], onSave: (f) => { put('goal', { ...g, id: g.id || nid(), title: f.get('title').trim(), due: f.get('due') }); } }); }
-function noteForm(n) { n = n || {}; form({ title: n.id ? 'แก้ไขโน้ต' : 'โน้ตใหม่', onDelete: n.id ? () => del('note', n) : null, fields: [{ n: 'title', l: 'หัวข้อ', v: n.title }, { n: 'tag', l: 'แท็ก', v: n.tag }, { n: 'body', l: 'เนื้อหา', t: 'textarea', r: 9, v: n.body }, { n: 'pin', l: '📌 ปักหมุด', t: 'check', v: n.pin }], onSave: (f) => { put('note', { ...n, id: n.id || nid(), title: f.get('title').trim(), tag: f.get('tag').trim(), body: f.get('body'), pin: !!f.get('pin'), upd: new Date().toISOString() }); } }); }
+function goalForm(g) { g = g || {}; form({ title: g.id ? 'แก้ไขเป้าหมาย' : 'เป้าหมายใหม่', onDelete: g.id ? () => del('goal', g) : null, fields: [{ n: 'title', l: 'ชื่อเป้าหมาย', v: g.title, req: 1 }, { n: 'due', l: 'กำหนดเสร็จ', t: 'date', v: g.due }, { n: 'color', l: '🎨 สีของเป้าหมาย', t: 'color', v: g.color }], onSave: (f) => { put('goal', { ...g, id: g.id || nid(), title: f.get('title').trim(), due: f.get('due'), color: f.get('color') || '' }); } }); }
+function noteForm(n) { n = n || {}; form({ title: n.id ? 'แก้ไขโน้ต' : 'โน้ตใหม่', onDelete: n.id ? () => del('note', n) : null, fields: [{ n: 'title', l: 'หัวข้อ', v: n.title }, { n: 'tag', l: 'แท็ก', v: n.tag }, { n: 'body', l: 'เนื้อหา', t: 'textarea', r: 9, v: n.body }, { n: 'color', l: '🎨 สีของโน้ต', t: 'color', v: n.color }, { n: 'pin', l: '📌 ปักหมุด', t: 'check', v: n.pin }], onSave: (f) => { put('note', { ...n, id: n.id || nid(), title: f.get('title').trim(), tag: f.get('tag').trim(), body: f.get('body'), color: f.get('color') || '', pin: !!f.get('pin'), upd: new Date().toISOString() }); } }); }
 function jobForm(j) { j = j || { stage: 0 }; form({ title: j.id ? 'แก้ไขงานสมัคร' : 'งานที่สนใจ', onDelete: j.id ? () => del('job', j) : null, fields: [{ n: 'company', l: 'บริษัท', v: j.company, req: 1 }, { n: 'role', l: 'ตำแหน่ง', v: j.role }, { n: 'stage', l: 'ขั้นตอน', t: 'select', v: j.stage || 0, o: STG.map((s, i) => [i, s]) }, { n: 'fu', l: 'วันที่ต้องตามผล/นัด', t: 'date', v: j.fu }, { n: 'link', l: 'ลิงก์ประกาศ', v: j.link, ph: 'https://...' }, { n: 'note', l: 'บันทึก', t: 'textarea', v: j.note }], onSave: (f) => { put('job', { ...j, id: j.id || nid(), company: f.get('company').trim(), role: f.get('role').trim(), stage: Number(f.get('stage')), fu: f.get('fu'), link: f.get('link').trim(), note: f.get('note') }); } }); }
 function learnForm(l) { l = l || {}; form({ title: l.id ? 'แก้ไข' : 'สิ่งที่อยากเรียนรู้', onDelete: l.id ? () => del('learn', l) : null, fields: [{ n: 'title', l: 'ชื่อ', v: l.title, req: 1 }, { n: 'kind', l: 'ประเภท', t: 'select', v: l.kind || 'คอร์ส', o: ['คอร์ส', 'หนังสือ', 'ใบรับรอง', 'ภาษา', 'อื่นๆ'].map(k => [k, k]) }, { n: 'done', l: 'ทำไปแล้ว', t: 'number', v: l.done || 0 }, { n: 'total', l: 'ทั้งหมด', t: 'number', v: l.total || '' }, { n: 'unit', l: 'หน่วย (บท, ชั่วโมง, หน้า)', v: l.unit }, { n: 'due', l: 'กำหนดเสร็จ', t: 'date', v: l.due }], onSave: (f) => { put('learn', { ...l, id: l.id || nid(), title: f.get('title').trim(), kind: f.get('kind'), done: Number(f.get('done')) || 0, total: Number(f.get('total')) || 0, unit: f.get('unit').trim(), due: f.get('due') }); } }); }
 function dayModal(s) {
