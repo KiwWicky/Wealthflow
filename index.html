@@ -232,6 +232,7 @@ header.bg-white{background:#fff!important;border-bottom:2px dashed #f3d9c3!impor
       <p class="text-[11px] text-slate-400 mt-1.5">ใส่ชื่อบัญชี/วันที่ได้ เช่น <b>กาแฟ 65 กสิกร เมื่อวาน</b> · <b>ออม ทริปญี่ปุ่น 500</b> · <b>จ่ายหนี้ ผ่อนรถ 5000 วันที่ 5</b> · <b>จ่ายหนี้ ผ่อนรถ ทั้งหมด</b> · <b>ถอน กองทุนฉุกเฉิน 1000</b></p>
     </div>
     <div class="flex items-start gap-3"><div class="text-4xl wag">🐱</div><div id="cat-say" class="cat-bubble px-4 py-3 text-sm flex-1"></div></div>
+    <div id="dash-extra" class="space-y-4"></div>
     <div id="dash-debts"></div>
     <div id="dash-savings"></div>
     <div id="dash-summary"></div>
@@ -1282,7 +1283,7 @@ window.switchTab = (tabId) => {
 
 window.renderAll = () => {
   renderDashboard(); renderSalary(); renderTransactions();
-  renderWalletsAndJars(); renderSavings(); renderDebts(); renderDebtExtras(); renderDashDebts(); renderDashSummary(); renderDashSavings(); renderStorage(); layApply(); renderRecurring(); renderDebtCompare(); renderInvest();
+  renderWalletsAndJars(); renderSavings(); renderDebts(); renderDebtExtras(); renderDashDebts(); renderDashExtra(); renderDashSummary(); renderDashSavings(); renderStorage(); layApply(); renderRecurring(); renderDebtCompare(); renderInvest();
   if (!document.getElementById('tab-calendar').classList.contains('hidden')) renderCalendar();
 };
 
@@ -1925,6 +1926,7 @@ function renderWalletsAndJars() {
       </div>
       <div class="flex items-center space-x-3">
         <span class="font-bold text-sm ${w.type === 'Liability' ? 'text-rose-600' : 'text-slate-900'}">${money(w.balance)}</span>
+        <button onclick="event.stopPropagation(); reconcileWallet(${idx})" class="text-slate-400 hover:text-emerald-600 text-xs" title="ปรับยอดให้ตรงกับของจริง"><i class="fa-solid fa-scale-balanced"></i></button>
         <button onclick="event.stopPropagation(); openWalletModal(${idx})" class="text-slate-400 hover:text-blue-600 text-xs" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
         <button onclick="event.stopPropagation(); removeWallet(${idx})" class="text-rose-400 hover:text-rose-600 text-xs" title="ลบ"><i class="fa-solid fa-trash"></i></button>
       </div>
@@ -3230,7 +3232,7 @@ window.showWallet = (id) => {
   const exp = sum(mt.filter(t => t.type === 'รายจ่าย' && t.from === w.name), t => t.amount);
   openDetail(`${walletIcon(w)} ${w.name}`, w.type === 'Asset' ? 'สินทรัพย์' : 'หนี้สิน',
     [[w.type === 'Asset' ? 'ยอดคงเหลือ' : 'ยอดหนี้', money(w.balance), w.type === 'Asset' ? 'blue' : 'rose'], ['รับเดือนนี้', money(inc), 'emerald'], ['จ่ายเดือนนี้', money(exp), 'rose']],
-    `<button onclick="closeDetail(); openWalletModal(${idx})" class="w-full bg-blue-50 hover:bg-blue-100 text-blue-700 py-2 rounded-xl text-sm font-semibold transition"><i class="fa-solid fa-pen mr-1"></i> แก้ไขชื่อ / ยอดเงิน / สี</button>` + txListHtml(all, w.name));
+    `<button onclick="closeDetail(); openWalletModal(${idx})" class="w-full bg-blue-50 hover:bg-blue-100 text-blue-700 py-2 rounded-xl text-sm font-semibold transition"><i class="fa-solid fa-pen mr-1"></i> แก้ไขชื่อ / ยอดเงิน / สี</button><button onclick="closeDetail(); reconcileWallet(${idx})" class="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 py-2 rounded-xl text-sm font-semibold transition"><i class="fa-solid fa-scale-balanced mr-1"></i> ปรับยอดให้ตรงกับธนาคาร/ยอดจริง</button>` + adjHtml(w) + txListHtml(all, w.name));
 };
 window.showJar = (idx) => {
   const j = S().jars[idx]; if (!j) return;
@@ -3240,6 +3242,105 @@ window.showJar = (idx) => {
     [['งบ', money(j.budget), 'amber'], ['ใช้แล้ว', money(used), 'rose'], [left >= 0 ? 'คงเหลือ' : 'เกินงบ', money(Math.abs(left)), left >= 0 ? 'emerald' : 'rose']],
     `<button onclick="closeDetail(); openJarModal(${idx})" class="w-full bg-amber-50 hover:bg-amber-100 text-amber-700 py-2 rounded-xl text-sm font-semibold transition"><i class="fa-solid fa-pen mr-1"></i> แก้ไขชื่อ / งบประมาณ</button>` + txListHtml(tx));
 };
+
+
+// ================= เพิ่มเติม: เงินสำรองฉุกเฉิน · เตือนครบกำหนด · ปรับยอดบัญชี =================
+// [extra-start]
+const emCfg = () => ({ months: Number(S().emergencyMonths) || 6, incSav: !!S().emergencyIncSav });
+function emergencyInfo() {
+  const cfg = emCfg(), cur = nowKey(), prev = [1, 2, 3].map(n => ymShift(cur, -n)).map(m => ymSum(m, 'รายจ่าย')).filter(v => v > 0);
+  let avg = 0, basis = '';
+  if (prev.length) { avg = prev.reduce((a, b) => a + b, 0) / prev.length; basis = `เฉลี่ย ${prev.length} เดือนที่ผ่านมา`; }
+  else { const c = ymSum(cur, 'รายจ่าย'); if (c > 0) { avg = c; basis = 'จากเดือนนี้ (ยังมีข้อมูลน้อย)'; } }
+  const cash = sum(S().wallets.filter(w => w.type !== 'Liability'), w => w.balance), sav = cfg.incSav ? sum(S().savings || [], x => x.current) : 0, liquid = cash + sav;
+  const runway = avg > 0 ? liquid / avg : null, target = avg * cfg.months, gap = Math.max(0, target - liquid);
+  return { cfg, avg, basis, liquid, runway, target, gap };
+}
+function dueSoonList(within = 3) {
+  const out = [], ym = localISO().slice(0, 7), today = new Date().getDate();
+  (S().debts || []).forEach((d, idx) => {
+    if (d.archivedAt || !(Number(d.remaining) > 0) || !d.dueDay || !(Number(d.monthly) > 0)) return;
+    const need = monthNeed(d, ym).need;
+    if (need > 0 && d.dueDay < today) out.push({ d, idx, amt: need, late: today - d.dueDay });
+    else { const nd = nextDue(d); if (nd && nd.days <= within) { const nm = monthNeed(d, localISO(nd.date).slice(0, 7)).need; if (nm > 0) out.push({ d, idx, amt: nm, days: nd.days }); } }
+  });
+  return out.sort((a, b) => (b.late || 0) - (a.late || 0) || (a.days ?? 99) - (b.days ?? 99));
+}
+// [extra-end]
+function renderDashExtra() {
+  const el = document.getElementById('dash-extra'); if (!el) return;
+  const due = dueSoonList(), em = emergencyInfo(), hasDue = (S().debts || []).some(d => !d.archivedAt && d.dueDay && Number(d.remaining) > 0) || (S().recurring || []).length;
+  let html = '';
+  if (due.length) {
+    html += `<div class="bg-amber-50 border border-amber-200 p-4 rounded-2xl space-y-2"><h3 class="font-bold text-amber-900 text-sm">⏰ ใกล้ครบกำหนดจ่าย</h3>${due.map(x => `<div class="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 text-sm"><div class="min-w-0"><div class="font-semibold truncate">${esc(x.d.name)}</div><div class="text-xs ${x.late ? 'text-rose-600 font-semibold' : 'text-slate-500'}">${x.late ? `เลยกำหนดมา ${x.late} วัน` : x.days === 0 ? 'ครบกำหนดวันนี้' : `ครบกำหนดอีก ${x.days} วัน`} · ${fmt0(x.amt)}</div></div><button onclick="${x.d.monthly && x.d.walletId ? 'quickPay' : 'payDebt'}(${x.idx})" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap">จ่ายเลย</button></div>`).join('')}</div>`;
+  }
+  if (em.avg > 0 || em.liquid > 0) {
+    const r = em.runway, col = r == null ? 'slate' : r < 3 ? 'rose' : r < em.cfg.months ? 'amber' : 'emerald', pct = em.target > 0 ? Math.min(100, em.liquid / em.target * 100) : 0;
+    const sel = `<select onchange="emSet('months', this.value)" class="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs">${[3, 6, 9, 12].map(v => `<option value="${v}" ${v === em.cfg.months ? 'selected' : ''}>เป้า ${v} เดือน</option>`).join('')}</select>`;
+    html += `<div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3"><div class="flex items-center justify-between gap-2 flex-wrap"><h3 class="font-bold text-slate-900">🛟 เงินสำรองฉุกเฉิน</h3>${sel}</div>
+      ${em.avg > 0 ? `<div class="grid grid-cols-3 gap-2 text-center text-xs"><div class="bg-slate-50 rounded-xl p-2.5">เงินพร้อมใช้<br><b class="text-sm text-slate-800">${fmt0(em.liquid)}</b></div><div class="bg-slate-50 rounded-xl p-2.5">ใช้จ่ายเฉลี่ย/เดือน<br><b class="text-sm text-slate-800">${fmt0(em.avg)}</b></div><div class="bg-${col}-50 rounded-xl p-2.5">อยู่ได้<br><b class="text-sm text-${col}-700">${r.toFixed(1)} เดือน</b></div></div>
+      <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden"><div class="bg-${col}-500 h-full rounded-full" style="width:${pct}%"></div></div>
+      <p class="text-xs text-slate-500">${em.gap > 0 ? `ยังขาดอีก <b>${fmt0(em.gap)}</b> ถึงเป้า ${em.cfg.months} เดือน (เก็บเดือนละ ≈ ${fmt0(em.gap / 12)} จะครบใน 1 ปี)` : '🎉 ถึงเป้าแล้ว'} · ${esc(em.basis)} · นับเงินในบัญชีสินทรัพย์ทั้งหมด</p>` : '<p class="text-xs text-slate-400">ยังไม่มีข้อมูลรายจ่ายพอให้คำนวณ</p>'}
+      <label class="flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" ${em.cfg.incSav ? 'checked' : ''} onchange="emSet('incSav', this.checked)"> นับเงินออมในเป้าหมายรวมด้วย</label></div>`;
+  }
+  if (hasDue) html += `<div class="flex justify-end"><button onclick="exportDueICS()" class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-xl font-semibold">📅 ส่งออกวันครบกำหนดลงปฏิทินมือถือ (.ics)</button></div>`;
+  el.innerHTML = html;
+}
+window.emSet = (k, v) => { if (k === 'months') S().emergencyMonths = Number(v) || 6; else S().emergencyIncSav = !!v; commit(); };
+
+// ส่งออกวันครบกำหนดจ่ายหนี้/รายการประจำเป็นไฟล์ปฏิทิน (.ics) ให้มือถือเตือนเอง
+window.exportDueICS = () => {
+  const pad = (n) => String(n).padStart(2, '0'), ds = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const ie = (t) => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const now = new Date(), stamp = `${ds(now)}T${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`, ev = [];
+  const add = (uid, title, desc, day, start, count) => ev.push(['BEGIN:VEVENT', `UID:${uid}@wealthflow`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ds(start)}`, `RRULE:FREQ=MONTHLY;BYMONTHDAY=${day >= 31 ? -1 : day}${count ? ';COUNT=' + count : ''}`, `SUMMARY:${ie(title)}`, `DESCRIPTION:${ie(desc)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${ie(title)}`, 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
+  (S().debts || []).forEach(d => {
+    if (d.archivedAt || !d.dueDay || !(Number(d.remaining) > 0)) return;
+    const nd = nextDue(d); if (!nd) return; const m = Number(d.monthly) || 0;
+    add('debt-' + d.id, `💸 จ่าย ${d.name}${m ? ' ' + fmt0(m) : ''}`, `ครบกำหนดจ่ายหนี้ ${d.name} คงเหลือ ${fmt0(d.remaining)}`, d.dueDay, nd.date, m > 0 ? Math.min(600, Math.ceil(Number(d.remaining) / m)) : 0);
+  });
+  (S().recurring || []).forEach(r => {
+    const t = new Date(), mk = (y, m) => Math.min(r.day, new Date(y, m + 1, 0).getDate());
+    let st = new Date(t.getFullYear(), t.getMonth(), mk(t.getFullYear(), t.getMonth())); if (st < new Date(t.getFullYear(), t.getMonth(), t.getDate())) st = new Date(t.getFullYear(), t.getMonth() + 1, mk(t.getFullYear(), t.getMonth() + 1));
+    add('rec-' + r.id, `🔁 ${r.name} ${fmt0(r.amount)}`, `รายการประจำ (${r.kind}) ทุกวันที่ ${r.day}`, r.day, st, 0);
+  });
+  if (!ev.length) { alert('ยังไม่มีหนี้ที่ตั้งวันครบกำหนด หรือรายการประจำให้ส่งออก\n(ตั้ง "วันครบกำหนดชำระ" ในหนี้แต่ละรายการก่อน)'); return; }
+  const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WealthFlow//TH', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:WealthFlow ครบกำหนดจ่าย', ...ev, 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' })); a.download = 'WealthFlow_ครบกำหนดจ่าย.ics';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  if (typeof abToast === 'function') abToast(`📅 ส่งออก ${ev.length} รายการแล้ว เปิดไฟล์เพื่อเพิ่มลงปฏิทิน`);
+};
+
+// ปรับยอดบัญชีให้ตรงกับของจริง โดยไม่นับเป็นรายรับ/รายจ่าย (เก็บประวัติและย้อนกลับได้)
+const r8 = (x) => Math.round(Number(x) * 1e8) / 1e8;
+window.reconcileWallet = (idx) => {
+  const w = S().wallets[idx]; if (!w) return;
+  openForm({
+    title: `ปรับยอดให้ตรงกับของจริง: ${w.name}`,
+    fields: [
+      { id: 'actual', label: `ยอดจริงตอนนี้ (บาท) · ระบบคำนวณได้ ${fmtFull(w.balance)}`, type: 'number', value: Number(w.balance) },
+      { id: 'date', label: 'วันที่ (YYYY-MM-DD)', type: 'text', value: localISO() },
+      { id: 'note', label: 'หมายเหตุ (ไม่บังคับ)', type: 'text', value: '' }
+    ],
+    onSave: (v) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) { alert('วันที่ไม่ถูกต้อง'); return false; }
+      const before = Number(w.balance), after = Number(v.actual);
+      if (!isFinite(after)) { alert('ยอดไม่ถูกต้อง'); return false; }
+      if (Math.abs(after - before) < 0.005) { alert('ยอดตรงกับในระบบอยู่แล้ว ไม่ต้องปรับ'); return false; }
+      (w.adjusts = w.adjusts || []).push({ id: Date.now(), date: v.date, before, after, note: v.note || '' });
+      w.balance = after; commit();
+    }
+  });
+};
+window.undoAdjust = (wid, aid) => {
+  const w = S().wallets.find(x => x.id === wid), a = w && (w.adjusts || []).find(x => x.id === aid); if (!a) return;
+  if (!confirm('ยกเลิกการปรับยอดนี้? ยอดบัญชีจะถอยกลับตามส่วนต่าง')) return;
+  w.balance = r8(Number(w.balance) - (a.after - a.before)); w.adjusts = w.adjusts.filter(x => x.id !== aid); commit(); showWallet(wid);
+};
+function adjHtml(w) {
+  const l = (w.adjusts || []).slice().reverse(); if (!l.length) return '';
+  return `<details class="border border-slate-200 rounded-xl p-3"><summary class="text-sm font-semibold text-slate-600 cursor-pointer">⚖️ ประวัติการปรับยอด (${l.length})</summary><div class="space-y-1.5 mt-2">${l.map(a => { const d = a.after - a.before; return `<div class="flex items-center justify-between gap-2 text-xs"><span>${esc(a.date)} · ${fmtFull(a.before)} → <b>${fmtFull(a.after)}</b> <span class="${d >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${d >= 0 ? '+' : ''}${fmtFull(r8(d))})</span>${a.note ? ' · ' + esc(a.note) : ''}</span><button onclick="undoAdjust(${w.id}, ${a.id})" class="text-slate-400 hover:text-rose-600" title="ยกเลิก"><i class="fa-solid fa-rotate-left"></i></button></div>`; }).join('')}</div></details>`;
+}
 
 // ================= ภาพรวมเงินในบัญชี + กราฟ =================
 const selAccts = new Set(); // ว่าง = ทุกบัญชี
