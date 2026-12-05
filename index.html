@@ -1698,7 +1698,7 @@ function applyTx(t, sign) { // sign = 1 บันทึก, -1 ย้อนก�
 // ---------- รายการรับ-จ่าย ----------
 const TXP = (() => { try { return JSON.parse(localStorage.getItem('txp') || '{}'); } catch (e) { return {}; } })();
 let txView = TXP.v || 'month', txMonth = nowKey(), txType = ''; const txCollapsed = new Set();
-const ymLabel = (ym) => new Date(ym + '-01T00:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+const txYmLabel = (ym) => new Date(ym + '-01T00:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
 const TYPE_DEF = { 'รายรับ': { k: 'income', cls: 'bg-emerald-50 text-emerald-700' }, 'รายจ่าย': { k: 'expense', cls: 'bg-rose-50 text-rose-700' }, 'โอนเงิน': { k: 'transfer', cls: 'bg-blue-50 text-blue-700' } };
 const typeCol = (t) => (TYPE_DEF[t] && safeColor((S().typeColors || {})[TYPE_DEF[t].k])) || null;
 const jarCol = (name) => { const j = (S().jars || []).find(x => x.name === name); return j ? safeColor(j.color) : null; };
@@ -1760,7 +1760,7 @@ function renderTransactions() {
   if (txView === 'group') {
     const g = {}; list.forEach(t => { (g[monthKey(t.date)] = g[monthKey(t.date)] || []).push(t); });
     body.innerHTML = Object.keys(g).sort().reverse().map(ym => { const o = txTot(g[ym]), col = txCollapsed.has(ym);
-      return `<tr class="txm cursor-pointer" onclick="txToggle('${ym}')"><td colspan="7" class="p-3"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-800">${col ? '▸' : '▾'} ${ymLabel(ym)} <span class="text-xs font-normal text-slate-500">· ${o.n} รายการ</span></span><span class="text-xs"><b style="color:${cI}">+${fmt0(o.inc)}</b> &nbsp;<b style="color:${cE}">-${fmt0(o.exp)}</b> &nbsp;<b class="text-slate-700">สุทธิ ${fmt0(o.inc - o.exp)}</b></span></div></td></tr>` + (col ? '' : g[ym].map(txRow).join('')); }).join('');
+      return `<tr class="txm cursor-pointer" onclick="txToggle('${ym}')"><td colspan="7" class="p-3"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-800">${col ? '▸' : '▾'} ${txYmLabel(ym)} <span class="text-xs font-normal text-slate-500">· ${o.n} รายการ</span></span><span class="text-xs"><b style="color:${cI}">+${fmt0(o.inc)}</b> &nbsp;<b style="color:${cE}">-${fmt0(o.exp)}</b> &nbsp;<b class="text-slate-700">สุทธิ ${fmt0(o.inc - o.exp)}</b></span></div></td></tr>` + (col ? '' : g[ym].map(txRow).join('')); }).join('');
   } else body.innerHTML = list.map(txRow).join('');
 }
 window.deleteTransaction = (idx) => {
