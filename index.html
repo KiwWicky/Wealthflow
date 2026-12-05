@@ -3928,7 +3928,7 @@ function putSet(p) { D().settings = { ...settings(), ...p, col: 'settings' }; pe
 function putDay(o) { D()['d_' + o.id] = { ...dayOf(o.id), ...o, col: 'day' }; persist(); }
 function nextDue(d, r) { const x = new Date((d || today()) + 'T00:00'); if (r === 'd') x.setDate(x.getDate() + 1); else if (r === 'w') x.setDate(x.getDate() + 7); else x.setMonth(x.getMonth() + 1); return iso(x); }
 function saveTask(o) {
-  if (o.status === 'done' && o.rep && !o.spawned) { o = { ...o, spawned: 1 }; const n = { ...o, id: nid(), status: 'todo', due: nextDue(o.due, o.rep), items: (o.items || []).map(i => ({ ...i, d: false })) }; delete n.doneAt; delete n.spawned; delete n.focus; D()['t_' + n.id] = { ...n, col: 'tasks' }; toast('สร้างงานรอบถัดไปแล้ว 🔁'); }
+  if (o.status === 'done' && o.rep && !o.spawned) { o = { ...o, spawned: 1 }; const n = { ...o, id: nid(), status: 'todo', files: [], due: nextDue(o.due, o.rep), items: (o.items || []).map(i => ({ ...i, d: false })) }; delete n.doneAt; delete n.spawned; delete n.focus; D()['t_' + n.id] = { ...n, col: 'tasks' }; toast('สร้างงานรอบถัดไปแล้ว 🔁'); }
   put('tasks', o);
 }
 function setStatus(t, s) { const o = { ...t, status: s }; if (s === 'done') o.doneAt = today(); else delete o.doneAt; saveTask(o); }
@@ -3973,12 +3973,13 @@ function taskCard(t, move) {
   const keys = Object.keys(ST), i = keys.indexOf(t.status);
   return `<div class="bg-white border border-slate-200 p-4 rounded-xl space-y-2.5" draggable="true" data-drag="${t.id}">
     <div class="flex justify-between items-start gap-2"><div class="min-w-0"><h4 class="font-bold text-slate-900 text-sm break-words"><span class="inline-block w-2 h-2 rounded-full mr-1.5 ${PRC[t.priority || 'mid']}"></span>${t.focus === T0 ? '⭐ ' : ''}${esc(t.title)}</h4>${t.note ? `<p class="text-xs text-slate-500 line-clamp-2">${esc(t.note)}</p>` : ''}</div>
-    <div class="flex items-center gap-3 shrink-0">${ico('t-edit', t.id, 'fa-pen', 'hover:text-indigo-600', 'แก้ไข')}${ico('t-del', t.id, 'fa-trash', 'hover:text-rose-600', 'ลบ')}</div></div>
+    <div class="flex items-center gap-3 shrink-0">${ico('t-edit', t.id, 'fa-pen', 'hover:text-indigo-600', 'แก้ไข')}${ico('t-dup', t.id, 'fa-copy', 'hover:text-indigo-600', 'คัดลอกงาน')}${ico('t-del', t.id, 'fa-trash', 'hover:text-rose-600', 'ลบ')}</div></div>
     ${n ? `<div class="space-y-1"><div class="text-xs text-slate-500">☑ ${dn}/${n}</div>${pg(dn / n * 100)}</div>` : ''}
     <div class="text-xs ${late ? 'text-rose-600 font-semibold' : 'text-slate-500'}">${t.due ? '📅 กำหนด ' + fmt(t.due) + (late ? ' · เลยกำหนด' : '') : 'ไม่มีกำหนด'}${t.bt ? ' · ⏱ ' + esc(t.bt) : ''}${t.rep ? ' · 🔁' : ''} ${t.tag ? `<span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">#${esc(t.tag)}</span>` : ''}</div>
+    ${taskExtra(t)}
     <div class="flex flex-wrap gap-2">${t.status !== 'done' ? `<button data-a="t-done" data-id="${t.id}" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">✓ เสร็จ</button>` : `<button data-a="t-redo" data-id="${t.id}" class="bg-white border border-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-xs font-semibold">↩ เปิดใหม่</button>`}
     ${late ? [['วันนี้', 0], ['พรุ่งนี้', 1], ['+7 วัน', 7]].map(([l, n2]) => `<button data-a="t-rs" data-id="${t.id}" data-n="${n2}" class="bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-1.5 rounded-lg text-xs font-semibold">${l}</button>`).join('') : ''}
-    ${move ? `${i > 0 ? `<button data-a="t-mv" data-id="${t.id}" data-d="-1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs">←</button>` : ''}${i < keys.length - 1 ? `<button data-a="t-mv" data-id="${t.id}" data-d="1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs">→</button>` : ''}` : ''}</div></div>`;
+    ${move ? `<button data-a="t-ord" data-id="${t.id}" data-d="-1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs" title="เลื่อนขึ้น">▲</button><button data-a="t-ord" data-id="${t.id}" data-d="1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs" title="เลื่อนลง">▼</button>${i > 0 ? `<button data-a="t-mv" data-id="${t.id}" data-d="-1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs">←</button>` : ''}${i < keys.length - 1 ? `<button data-a="t-mv" data-id="${t.id}" data-d="1" class="bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg text-xs">→</button>` : ''}` : ''}</div></div>`;
 }
 const qa = (name, ph, btn) => `<form data-qa="${name}" class="flex gap-2"><input name="t" placeholder="${ph}" autocomplete="off" class="${inp}"><button class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-medium shrink-0">${btn || 'เพิ่ม'}</button></form>`;
 
@@ -4008,9 +4009,9 @@ function vHome() {
 
 // ---------- งาน & เป้าหมาย ----------
 function board() {
-  const f = t => (!fq || (t.title + ' ' + (t.note || '') + ' ' + (t.tag || '')).toLowerCase().includes(fq)) && (!fp || t.priority === fp) && (showArch || t.status !== 'done' || !t.doneAt || t.doneAt >= addDays(today(), -14));
+  const f = t => (!fq || (t.title + ' ' + (t.note || '') + ' ' + (t.remark || '') + ' ' + (t.tag || '')).toLowerCase().includes(fq)) && (!fp || t.priority === fp) && (showArch || t.status !== 'done' || !t.doneAt || t.doneAt >= addDays(today(), -14));
   const cols = { todo: 'amber', doing: 'blue', done: 'emerald' };
-  return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">${Object.keys(ST).map(s => { const l = tasks().filter(t => t.status === s && f(t)).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">${Object.keys(ST).map(s => { const l = tasks().filter(t => t.status === s && f(t)).sort(cmpT);
     return `<div data-st="${s}" class="bg-slate-50/70 border border-slate-200 rounded-2xl p-3 space-y-3"><div class="flex justify-between items-center px-1"><h4 class="font-bold text-sm text-slate-700 flex items-center"><span class="w-2.5 h-2.5 rounded-full bg-${cols[s]}-500 mr-2"></span>${ST[s]}</h4><span class="text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-bold">${l.length}</span></div>${l.map(t => taskCard(t, true)).join('') || '<p class="text-xs text-slate-400 px-1 py-4 text-center">ว่างอยู่ 🍃</p>'}</div>`; }).join('')}</div>`;
 }
 function vTasks() {
@@ -4067,6 +4068,7 @@ function vMe() {
   return sec('⏱️ โฟกัส (Pomodoro)', '25 นาทีโฟกัส + 5 นาทีพัก', '', `<div class="text-center space-y-3"><div id="ws-pt" class="text-5xl font-bold text-slate-900">${mmss(pom.left)}</div><p class="text-xs text-slate-500">${pom.mode === 'focus' ? 'ช่วงโฟกัส 25 นาที' : 'พัก 5 นาที'} · วันนี้ทำแล้ว ${dd.pomos || 0} รอบ 🍅</p><div class="flex justify-center gap-2"><button data-a="pom" data-id="go" class="bg-indigo-600 text-white px-5 py-2 rounded-xl text-sm font-medium">${pom.run ? '⏸ หยุด' : '▶ เริ่ม'}</button>${btnS('pom', '↺ รีเซ็ต', 'data-id="reset"')}</div></div>`) +
     sec('🌱 นิสัยประจำวัน', 'แตะวงกลมเพื่อติ๊กว่าทำแล้ว (7 วันล่าสุด)', '', qa('habit', '🌱 เพิ่มนิสัยใหม่ เช่น ดื่มน้ำ 8 แก้ว') + grid(H.map(h => card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${esc(h.name)} <span class="text-xs font-normal text-slate-500">🔥${streak(h)}</span></h4>${ico('h-del', h.id, 'fa-trash', 'hover:text-rose-600')}</div><div class="flex justify-between">${wk.map(d => `<button data-a="h-tog" data-id="${h.id}" data-d="${d}" title="${fmt(d)}" class="w-8 h-8 rounded-full text-xs font-semibold ${h.log && h.log[d] ? 'bg-emerald-500 text-white' : 'bg-white border border-slate-200 text-slate-500'}">${new Date(d + 'T00:00').getDate()}</button>`).join('')}</div>`)), 'ยังไม่มีนิสัย เพิ่มได้ด้านบน 🌿')) +
     sec('📝 บันทึกวันนี้', '', '', `<div class="flex gap-2">${moods.map((m, i) => `<button data-a="mood" data-id="${i + 1}" class="text-2xl px-3 py-2 rounded-xl ${dd.mood === i + 1 ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-slate-100'}">${m}</button>`).join('')}</div><textarea id="ws-jn" rows="4" placeholder="วันนี้เป็นยังไงบ้าง? สิ่งที่ทำสำเร็จ / ไอเดีย / ขอบคุณอะไร" class="${inp}">${esc(dd.note)}</textarea>`) +
+    vJournal() +
     sec('📊 ทบทวน 7 วันที่ผ่านมา', '', '', `<div class="grid grid-cols-3 gap-3">${stat(tot, 'งานที่เสร็จ', 'emerald')}${stat(rate + '%', 'ทำนิสัยครบ', 'indigo')}${stat(pm, 'รอบ Pomodoro', 'amber')}</div>${card(`<div class="flex items-end justify-between h-20">${wk.map(d => `<div class="flex flex-col items-center gap-1"><div class="w-5 rounded bg-indigo-400" style="height:${done(d) / mx * 56 + 4}px"></div><span class="text-[10px] text-slate-400">${new Date(d + 'T00:00').toLocaleDateString('th-TH', { weekday: 'narrow' })}</span></div>`).join('')}</div><p class="text-xs text-slate-500">งานที่เสร็จต่อวัน</p>`)}`);
 }
 
@@ -4110,6 +4112,83 @@ function syncNav() {
   const main = ['home', 'tasks', 'cal', 'me'];
   nav.querySelectorAll('[data-nav]').forEach(b => { const a = b.dataset.nav === view || (b.dataset.nav === 'more' && !main.includes(view)); b.classList.toggle('text-indigo-600', a); b.classList.toggle('text-slate-400', !a); });
 }
+// ---------- เรียงลำดับ / คัดลอก / แนบลิงก์-ไฟล์ ----------
+const cmpT = (a, b) => (a.ord ?? 1e12) - (b.ord ?? 1e12) || (a.due || '9').localeCompare(b.due || '9');
+const colList = (st) => tasks().filter(x => x.status === st).sort(cmpT);
+function reorder(t, status, beforeId) {
+  const d0 = D(), list = colList(status).filter(x => x.id !== t.id);
+  let idx = beforeId ? list.findIndex(x => String(x.id) === String(beforeId)) : -1; if (idx < 0) idx = list.length;
+  list.splice(idx, 0, t); list.forEach((x, i) => { d0['t_' + x.id].ord = i * 10; });
+  if (t.status !== status) setStatus(find('tasks', t.id), status); else persist();
+}
+function moveOrd(t, dir) {
+  const list = colList(t.status), i = list.findIndex(x => x.id === t.id), j = i + dir; if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]]; list.forEach((x, k) => { D()['t_' + x.id].ord = k * 10; }); persist();
+}
+function dupTask(t) {
+  const n = JSON.parse(JSON.stringify(t)); n.id = nid(); n.title = t.title + ' (สำเนา)'; n.status = 'todo'; delete n.doneAt; delete n.spawned; n.focus = ''; delete n.ord; n.items = (n.items || []).map(i => ({ ...i, d: false }));
+  let msg = 'คัดลอกงานแล้ว';
+  if (JSON.stringify(WS()).length + JSON.stringify(n.files || []).length > LIMIT) { n.files = []; msg = 'คัดลอกแล้ว (ไม่รวมไฟล์แนบ เพราะพื้นที่เก็บข้อมูลใกล้เต็ม)'; }
+  D()['t_' + n.id] = { ...n, col: 'tasks' };
+  const list = colList('todo').filter(x => x.id !== n.id); let idx = list.findIndex(x => x.id === t.id); idx = idx >= 0 ? idx + 1 : 0;
+  list.splice(idx, 0, { id: n.id }); list.forEach((x, i) => { D()['t_' + x.id].ord = i * 10; }); persist(); toast(msg);
+}
+const LIMIT = 900000; // เอกสารใน Firestore จำกัด ~1MB เผื่อไว้
+let pendFiles = [];
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
+const kb = (n) => Math.max(1, Math.round(n * 0.75 / 1024)) + ' KB';
+function taskExtra(t) {
+  const L = (t.links || []).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener" class="inline-block max-w-full truncate bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full text-[11px]">🔗 ${esc(l.n || hostOf(l.u))}</a>`),
+    F = (t.files || []).map((f, i) => `<button data-a="f-dl" data-id="${t.id}" data-i="${i}" class="inline-block max-w-full truncate bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full text-[11px]">📎 ${esc(f.n)}</button>`);
+  return (t.remark ? `<p class="text-xs text-amber-800 bg-amber-50 rounded-lg px-2 py-1 whitespace-pre-wrap break-words">📝 ${esc(t.remark)}</p>` : '') + (L.length || F.length ? `<div class="flex flex-wrap gap-1.5">${L.join('')}${F.join('')}</div>` : '');
+}
+const lkRow = (l) => `<div class="flex items-center gap-2" data-lk><input type="text" value="${esc(l.n)}" placeholder="ชื่อ (ไม่บังคับ)" class="${inp} !w-1/3"><input type="text" value="${esc(l.u)}" placeholder="https://..." class="${inp}"><button type="button" data-a="lk-rm" class="text-slate-400 hover:text-rose-600 px-1">×</button></div>`;
+function fileChips() { return pendFiles.map((f, i) => `<span class="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-2 py-1 rounded-full text-xs">📎 ${esc(f.n)} · ${kb(f.data.length)} <button type="button" data-a="f-rm" data-i="${i}" class="text-slate-400 hover:text-rose-600">×</button></span>`).join(''); }
+function attachHtml(t) {
+  return `<div class="space-y-2"><label class="block text-xs font-medium text-slate-600">🔗 แนบลิงก์</label><div id="ws-ll" class="space-y-2">${(t.links || []).map(lkRow).join('')}</div><button type="button" data-a="lk-add" class="text-xs text-indigo-600 font-semibold">+ เพิ่มลิงก์</button></div>
+  <div class="space-y-2"><label class="block text-xs font-medium text-slate-600">📎 แนบไฟล์ (รูป/ไฟล์เล็ก ไม่เกินประมาณ 250 KB ต่อไฟล์)</label><div id="ws-fl" class="flex flex-wrap gap-2">${fileChips()}</div><input type="file" id="ws-fi" multiple class="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-indigo-700 file:font-semibold"><p class="text-[11px] text-slate-400">ไฟล์ใหญ่ให้แนบเป็นลิงก์ (เช่น Google Drive) แทน — ไฟล์ที่แนบจะถูกเก็บในบัญชีของคุณ</p></div>`;
+}
+function collectLinks() { return [...document.querySelectorAll('#ws-ll [data-lk]')].map(r => { let u = r.children[1].value.trim(); if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u; return { n: r.children[0].value.trim(), u }; }).filter(l => /^https?:\/\//i.test(l.u)); }
+const readUrl = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+async function packFile(f) {
+  const CAP = 340000;
+  if (/^image\/(png|jpe?g|webp)$/.test(f.type)) {
+    const url = await readUrl(f), img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const sc = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let q = .8, out = c.toDataURL('image/jpeg', q); while (out.length > CAP && q > .35) { q -= .1; out = c.toDataURL('image/jpeg', q); }
+    if (out.length > CAP) throw new Error('big'); return { n: f.name.replace(/\.\w+$/, '') + '.jpg', t: 'image/jpeg', data: out };
+  }
+  if (f.size * 1.34 > CAP) throw new Error('big'); return { n: f.name, t: f.type || 'application/octet-stream', data: await readUrl(f) };
+}
+async function addFiles(input) {
+  for (const f of [...input.files]) {
+    try { const p = await packFile(f), used = JSON.stringify(WS()).length + pendFiles.filter(x => !x.saved).reduce((a, x) => a + x.data.length, 0);
+      if (used + p.data.length > LIMIT) { alert('พื้นที่เก็บข้อมูลเหลือไม่พอสำหรับ “' + f.name + '” — แนบเป็นลิงก์ (เช่น Google Drive) แทน'); continue; } pendFiles.push(p);
+    } catch (e) { alert('“' + f.name + '” ใหญ่เกินไป (จำกัดประมาณ 250 KB) — ลองแนบเป็นลิงก์แทน'); }
+  }
+  input.value = ''; const el = $('#ws-fl'); if (el) el.innerHTML = fileChips();
+}
+// ---------- บันทึกรายวัน แยกตามเดือน ----------
+const MOODS = ['😣', '😕', '😐', '🙂', '🤩'], MOODT = ['แย่มาก', 'ไม่ค่อยดี', 'เฉยๆ', 'ดี', 'ดีมาก'];
+let jm = today().slice(0, 7);
+const monthLabel = (m) => new Date(m + '-01T00:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+const monthShort = (m) => new Date(m + '-01T00:00').toLocaleDateString('th-TH', { month: 'short', year: '2-digit' });
+function vJournal() {
+  const all = C('day').filter(d => d.note || d.mood), months = [...new Set([...all.map(d => d.id.slice(0, 7)), today().slice(0, 7), jm])].sort().reverse(), H = C('habit'), T = tasks();
+  const list = all.filter(d => d.id.startsWith(jm)).sort((a, b) => b.id.localeCompare(a.id)), mo = list.filter(d => d.mood), avg = mo.length ? mo.reduce((a, d) => a + d.mood, 0) / mo.length : 0;
+  const pm = C('day').filter(d => d.id.startsWith(jm)).reduce((a, d) => a + (d.pomos || 0), 0), dn = T.filter(t => t.status === 'done' && (t.doneAt || '').startsWith(jm)).length;
+  return sec('📅 บันทึกรายวัน แยกตามเดือน', 'เลือกเดือนเพื่อย้อนดูบันทึกและอารมณ์ของแต่ละวัน', btnP('jd-new', 'เพิ่มบันทึกย้อนหลัง'),
+    `<div class="flex gap-2 overflow-x-auto pb-1">${months.slice(0, 24).map(m => `<button data-a="jm" data-id="${m}" class="whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-semibold ${m === jm ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}">${monthShort(m)} (${all.filter(d => d.id.startsWith(m)).length})</button>`).join('')}</div>` +
+    `<div class="flex items-center justify-between gap-2"><div class="flex gap-2">${btnS('jm', '←', 'data-n="-1"')}${btnS('jm', 'เดือนนี้', 'data-n="0"')}${btnS('jm', '→', 'data-n="1"')}</div><p class="text-sm font-bold text-slate-700">${monthLabel(jm)}</p></div>` +
+    `<div class="grid grid-cols-2 md:grid-cols-4 gap-3">${stat(list.length, 'วันที่มีบันทึก', 'indigo')}${stat(avg ? MOODS[Math.round(avg) - 1] + ' ' + avg.toFixed(1) : '-', 'อารมณ์เฉลี่ย', 'amber')}${stat(dn, 'งานที่เสร็จ', 'emerald')}${stat(pm, 'รอบ Pomodoro', 'rose')}</div>` +
+    grid(list.map(d => card(`<div class="flex justify-between items-start gap-2"><h4 class="font-bold text-slate-900 text-sm">${d.mood ? MOODS[d.mood - 1] + ' ' : ''}${new Date(d.id + 'T00:00').toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' })}</h4>${ico('jd-edit', d.id, 'fa-pen')}</div>${d.note ? `<p class="text-sm text-slate-700 whitespace-pre-wrap break-words">${esc(d.note)}</p>` : ''}<p class="text-[11px] text-slate-400">✅ ${T.filter(t => t.status === 'done' && t.doneAt === d.id).length} งาน · 🌱 ${H.filter(h => h.log && h.log[d.id]).length}/${H.length} นิสัย${d.pomos ? ' · 🍅 ' + d.pomos : ''}</p>`)), 'เดือนนี้ยังไม่มีบันทึก — เขียนที่ “บันทึกวันนี้” ด้านบน หรือกดเพิ่มบันทึกย้อนหลัง'));
+}
+function jdForm(date) {
+  const e = date ? dayOf(date) : {};
+  form({ title: date ? 'แก้ไขบันทึก ' + fmt(date) : 'เพิ่มบันทึกย้อนหลัง', onDelete: date ? () => putDay({ id: date, mood: 0, note: '' }) : null,
+    fields: [...(date ? [] : [{ n: 'date', l: 'วันที่', t: 'date', v: today(), req: 1 }]), { n: 'mood', l: 'อารมณ์', t: 'select', v: e.mood || 0, o: [[0, '— ไม่ระบุ —'], ...MOODS.map((m, i) => [i + 1, m + ' ' + MOODT[i]])] }, { n: 'note', l: 'บันทึก', t: 'textarea', r: 6, v: e.note }],
+    onSave: (f) => { const id = date || f.get('date'); if (!id) return false; jm = id.slice(0, 7); putDay({ id, mood: Number(f.get('mood')) || 0, note: f.get('note') }); } });
+}
 // ---------- ฟอร์ม/หน้าต่าง ----------
 function modal(html) { const m = $('#ws-modal'); m.innerHTML = `<div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md p-6 space-y-4 shadow-xl max-h-[92vh] overflow-y-auto" style="padding-bottom:calc(1.5rem + env(safe-area-inset-bottom))">${html}</div>`; m.classList.remove('hidden'); m.classList.add('flex'); return m; }
 function closeModal() { const m = $('#ws-modal'); m.classList.add('hidden'); m.classList.remove('flex'); m.innerHTML = ''; }
@@ -4129,14 +4208,14 @@ let modalDel = null;
 function toast(msg, undo) { const t = document.createElement('div'); t.className = 'fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-6 z-[80] bg-slate-900 text-white text-sm rounded-xl px-4 py-2.5 shadow-xl flex items-center gap-3'; t.textContent = msg; if (undo) { const b = document.createElement('button'); b.textContent = 'เลิกทำ'; b.className = 'text-amber-300 font-semibold'; b.onclick = () => { undo(); t.remove(); }; t.append(b); } document.body.append(t); setTimeout(() => t.remove(), 5000); }
 const ckRow = (i) => `<div class="flex items-center gap-2" data-ck><input type="checkbox" ${i.d ? 'checked' : ''} class="w-4 h-4"><input type="text" value="${esc(i.t)}" placeholder="รายการย่อย" class="${inp}"></div>`;
 function taskForm(t) {
-  t = t || { status: 'todo', priority: 'mid' }; const goals = C('goal');
+  t = t || { status: 'todo', priority: 'mid' }; const goals = C('goal'); pendFiles = (t.files || []).map(f => ({ ...f, saved: 1 }));
   form({ title: t.id ? 'แก้ไขงาน' : 'งานใหม่', onDelete: t.id ? () => { del('tasks', t); } : null,
-    fields: [{ n: 'title', l: 'ชื่องาน', v: t.title, req: 1 }, { n: 'note', l: 'รายละเอียด', t: 'textarea', v: t.note }, { n: 'due', l: 'กำหนดส่ง', t: 'date', v: t.due }, { n: 'focus', l: '⭐ โฟกัสวันนี้', t: 'check', v: t.focus === today() },
+    fields: [{ n: 'title', l: 'ชื่องาน', v: t.title, req: 1 }, { n: 'note', l: 'รายละเอียด', t: 'textarea', v: t.note }, { n: 'remark', l: '📝 หมายเหตุ', t: 'textarea', r: 2, v: t.remark }, { n: 'due', l: 'กำหนดส่ง', t: 'date', v: t.due }, { n: 'focus', l: '⭐ โฟกัสวันนี้', t: 'check', v: t.focus === today() },
       { n: 'rep', l: 'ทำซ้ำ', t: 'select', v: t.rep || '', o: [['', 'ไม่ซ้ำ'], ['d', 'ทุกวัน'], ['w', 'ทุกสัปดาห์'], ['m', 'ทุกเดือน']] }, { n: 'bt', l: 'Time-block: เริ่มเวลา', t: 'time', v: t.bt }, { n: 'bm', l: 'ใช้เวลา (นาที)', t: 'number', v: t.bm || 60 },
       { n: 'tag', l: 'แท็ก/โปรเจกต์', v: t.tag, ph: 'เช่น งานบ้าน, โปรเจกต์ A' }, { n: 'goal', l: 'เป้าหมาย', t: 'select', v: t.goal || '', o: [['', 'ไม่ผูกกับเป้าหมาย'], ...goals.map(g => [g.id, g.title])] },
       { n: 'priority', l: 'ความสำคัญ', t: 'select', v: t.priority, o: Object.keys(PR).map(k => [k, PR[k]]) }, { n: 'status', l: 'สถานะ', t: 'select', v: t.status, o: Object.keys(ST).map(k => [k, ST[k]]) }],
-    extra: `<div><label class="block text-xs font-medium text-slate-600 mb-1">เช็กลิสต์ย่อย</label><div id="ws-cl" class="space-y-2">${(t.items || []).map(ckRow).join('')}</div><button type="button" data-a="ck-add" class="mt-2 text-xs text-indigo-600 font-semibold">+ เพิ่มข้อ</button></div>`,
-    onSave: (f) => { const o = { ...t, id: t.id || nid(), title: f.get('title').trim(), note: f.get('note'), due: f.get('due'), priority: f.get('priority'), status: f.get('status'), focus: f.get('focus') ? today() : '', tag: f.get('tag').trim(), goal: f.get('goal'), rep: f.get('rep'), bt: f.get('bt') || '', bm: Number(f.get('bm')) || 60, items: [...document.querySelectorAll('#ws-cl [data-ck]')].map(r => ({ d: r.children[0].checked, t: r.children[1].value.trim() })).filter(i => i.t) };
+    extra: attachHtml(t) + `<div><label class="block text-xs font-medium text-slate-600 mb-1">เช็กลิสต์ย่อย</label><div id="ws-cl" class="space-y-2">${(t.items || []).map(ckRow).join('')}</div><button type="button" data-a="ck-add" class="mt-2 text-xs text-indigo-600 font-semibold">+ เพิ่มข้อ</button></div>${t.id ? `<button type="button" data-a="t-dup" data-id="${t.id}" class="text-xs text-indigo-600 font-semibold">⧉ คัดลอกงานนี้</button>` : ''}`,
+    onSave: (f) => { const o = { ...t, id: t.id || nid(), title: f.get('title').trim(), note: f.get('note'), due: f.get('due'), priority: f.get('priority'), status: f.get('status'), focus: f.get('focus') ? today() : '', tag: f.get('tag').trim(), goal: f.get('goal'), rep: f.get('rep'), bt: f.get('bt') || '', bm: Number(f.get('bm')) || 60, remark: f.get('remark'), links: collectLinks(), files: pendFiles.map(({ saved, ...x }) => x), items: [...document.querySelectorAll('#ws-cl [data-ck]')].map(r => ({ d: r.children[0].checked, t: r.children[1].value.trim() })).filter(i => i.t) };
       if (!o.title) return false; if (o.status === 'done' && !o.doneAt) o.doneAt = today(); if (o.status !== 'done') delete o.doneAt; saveTask(o); } });
 }
 function evForm(e) {
@@ -4185,6 +4264,13 @@ const ACT = {
   't-done': (d) => { const t = find('tasks', d.id); if (t) setStatus(t, 'done'); }, 't-redo': (d) => { const t = find('tasks', d.id); if (t) setStatus(t, 'todo'); },
   't-rs': (d) => { const t = find('tasks', d.id); if (t) put('tasks', { ...t, due: addDays(today(), Number(d.n)) }); },
   't-mv': (d) => { const t = find('tasks', d.id), k = Object.keys(ST), i = k.indexOf(t.status) + Number(d.d); if (t && i >= 0 && i < k.length) setStatus(t, k[i]); },
+  't-dup': (d) => { const t = find('tasks', d.id); if (t) { closeModal(); dupTask(t); } },
+  't-ord': (d) => { const t = find('tasks', d.id); if (t) moveOrd(t, Number(d.d)); },
+  'lk-add': () => $('#ws-ll').insertAdjacentHTML('beforeend', lkRow({})), 'lk-rm': (d, el) => { const r = el.closest('[data-lk]'); if (r) r.remove(); },
+  'f-rm': (d) => { pendFiles.splice(Number(d.i), 1); const el = $('#ws-fl'); if (el) el.innerHTML = fileChips(); },
+  'f-dl': (d) => { const t = find('tasks', d.id), f = t && (t.files || [])[Number(d.i)]; if (!f) return; const a = document.createElement('a'); a.href = f.data; a.download = f.n; document.body.append(a); a.click(); a.remove(); },
+  jm: (d) => { if (d.id) jm = d.id; else { const n = Number(d.n); if (n === 0) jm = today().slice(0, 7); else { const [y, m] = jm.split('-').map(Number); jm = iso(new Date(y, m - 1 + n, 1)).slice(0, 7); } } render(); },
+  'jd-new': () => jdForm(), 'jd-edit': (d) => jdForm(d.id),
   arch: () => { showArch = !showArch; render(); },
   'g-new': () => goalForm(), 'g-edit': (d) => goalForm(find('goal', d.id)), 'g-del': (d) => { const g = find('goal', d.id); if (g && confirm('ลบเป้าหมาย “' + g.title + '” ?')) del('goal', g); },
   cm: (d) => { calMode = d.id; render(); }, cmn: (d) => { const n = Number(d.n); if (n === 0) { cur = new Date(); cur.setDate(1); } else cur.setMonth(cur.getMonth() + n); render(); }, an: (d) => { const n = Number(d.n); anc = n ? addDays(anc, n) : today(); render(); },
@@ -4210,11 +4296,16 @@ function onSubmit(e) {
 function onInput(e) { const id = e.target.id;
   if (id === 'ws-fq' || id === 'ws-fp') { fq = $('#ws-fq').value.trim().toLowerCase(); fp = $('#ws-fp').value; $('#ws-board').innerHTML = board(); }
   if (id === 'ws-nq') { nq = e.target.value.trim(); $('#ws-nl').innerHTML = noteL(); } }
-function onChange(e) { if (e.target.id === 'ws-jn') putDay({ id: today(), note: e.target.value }); if (e.target.id === 'ws-imp' && e.target.files[0]) { const r = new FileReader(); r.onload = () => restore(r.result); r.readAsText(e.target.files[0]); e.target.value = ''; } }
+function onChange(e) { if (e.target.id === 'ws-fi') { addFiles(e.target); return; } if (e.target.id === 'ws-jn') putDay({ id: today(), note: e.target.value }); if (e.target.id === 'ws-imp' && e.target.files[0]) { const r = new FileReader(); r.onload = () => restore(r.result); r.readAsText(e.target.files[0]); e.target.value = ''; } }
 let dragId = null;
 function onDragStart(e) { const c = e.target.closest && e.target.closest('[data-drag]'); if (c) { dragId = c.dataset.drag; e.dataTransfer.setData('text/plain', dragId); } }
 function onDragOver(e) { if (e.target.closest && (e.target.closest('[data-st]') || e.target.closest('[data-dd]'))) e.preventDefault(); }
-function onDrop(e) { const col = e.target.closest && e.target.closest('[data-st]'), day = e.target.closest && e.target.closest('[data-dd]'); if (!col && !day) return; e.preventDefault(); const t = find('tasks', e.dataTransfer.getData('text/plain') || dragId); if (!t) return; if (col && t.status !== col.dataset.st) setStatus(t, col.dataset.st); else if (day && t.due !== day.dataset.dd) put('tasks', { ...t, due: day.dataset.dd }); }
+function onDrop(e) {
+  const col = e.target.closest && e.target.closest('[data-st]'), day = e.target.closest && e.target.closest('[data-dd]'); if (!col && !day) return; e.preventDefault();
+  const t = find('tasks', e.dataTransfer.getData('text/plain') || dragId); if (!t) return;
+  if (col) { const tg = e.target.closest('[data-drag]'); reorder(t, col.dataset.st, tg && tg.dataset.drag !== String(t.id) ? tg.dataset.drag : null); }
+  else if (day && t.due !== day.dataset.dd) put('tasks', { ...t, due: day.dataset.dd });
+}
 
 // ---------- เริ่มต้น / ซิงก์ ----------
 let sig = '';
